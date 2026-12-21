@@ -132,7 +132,7 @@ function security_page(string $mode): void {
     global $wp_query;$wp_query->is_404=false;
     add_filter('pre_get_document_title',fn()=>($mode==='mfa'?'Secure your account':'Activate your account').' · MHS');
     status_header(200); get_header();
-    echo '<main class="mhs-auth"><a href="'.esc_url(home_url('/')).'">MHS · Medimine Health System</a><h1>'.($mode==='mfa'?'Secure your account':'Activate your MHS account').'</h1>';
+    echo '<main id="main" class="site-main"><div class="mhs-auth"><p class="welcome-kicker">MEDIMINE HEALTH SYSTEM</p><h1>'.($mode==='mfa'?'Secure your account':'Activate your MHS account').'</h1>';
     if($error) echo '<p role="alert" class="mhs-error">'.esc_html($error).'</p>';
     echo '<form method="post">';wp_nonce_field('mhs_'.$mode);
     if($mode==='mfa') {
@@ -141,5 +141,5 @@ function security_page(string $mode): void {
     } else {
         echo '<label>Private enrollment code<input type="password" name="code" autocomplete="off" required></label><label>New password<input type="password" name="password" minlength="12" autocomplete="new-password" required></label><label>Repeat password<input type="password" name="confirm_password" autocomplete="new-password" required></label>';
     }
-    echo '<button type="submit">'.($mode==='mfa'?'Verify and continue':'Set password').'</button></form></main>';get_footer();
+    echo '<button type="submit">'.($mode==='mfa'?'Verify and continue':'Set password').'</button></form></div></main>';get_footer();
 }

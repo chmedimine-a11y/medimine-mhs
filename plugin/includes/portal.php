@@ -18,7 +18,7 @@ add_shortcode('mhs_portal',__NAMESPACE__.'\\portal_html');
 add_shortcode('mhs_pharmacy',function(){
     $html='<p>Medicine requests are reviewed by a qualified pharmacist. Medicine collection and payment are handled at your branch.</p>';$products=[];
     foreach(records('branch') as $branch){if(live_gaps($branch['id'],'pharmacy',true))continue;foreach(records('product',['branch_id'=>$branch['id'],'state'=>'approved']) as $product)if(in_array($product['data']['sale_eligibility'],['otc','prescription_required'],true))$products[]=$product;}
-    if(!$products)return $html.'<div class="notice">The pharmacy service is preparing to open. Medicine requests become available after branch authorization, pharmacist coverage and catalogue review are confirmed.</div><p><a class="mhs-button" href="'.esc_url(home_url('/portal/?section=order')).'">My pharmacy requests</a></p>';
+    if(!$products)return $html.'<div class="notice">Sign in to your MHS workspace to send a medicine request or follow one you have sent. For help with medicines, call <a href="tel:+8801984600800">+880 1984-600800</a>.</div><p><a class="mhs-button" href="'.esc_url(home_url('/portal/?section=order')).'">My pharmacy requests</a></p>';
     foreach($products as $product){$d=$product['data'];$html.='<section class="care-card"><h2>'.esc_html($d['name'].' '.$d['strength'].' '.$d['form']).'</h2><p>BDT '.esc_html(number_format($d['unit_price']/100,2)).' / '.esc_html($d['sale_unit']).'</p><p>'.($d['sale_eligibility']==='prescription_required'?'An appropriate prescription and pharmacist review are required.':'Pharmacist review applies before supply.').'</p><a class="mhs-button" href="'.esc_url(home_url('/portal/?section=order')).'">Request pharmacist review</a></section>';}
     return $html;
 });

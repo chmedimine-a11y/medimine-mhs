@@ -1,1 +1,1 @@
-<?php defined('ABSPATH') || exit; ?><footer class="site-footer"><?php echo \MHS\logo_html("mhs-footer-logo"); ?><span>© <?php echo esc_html(wp_date('Y')); ?> Medimine Health System · Bangladesh</span><nav aria-label="Website information"><?php wp_nav_menu(['theme_location'=>'public','container'=>false,'fallback_cb'=>false]); ?></nav><span>Private records · Branch workspaces · বাংলা / English</span></footer><?php wp_footer(); ?></body></html>
+<?php defined('ABSPATH') || exit; echo mhs_footer_html(); wp_footer(); ?></body></html>
