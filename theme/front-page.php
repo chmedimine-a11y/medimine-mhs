@@ -1,6 +1,6 @@
 <?php
 defined('ABSPATH') || exit;
-$art = get_theme_file_uri('/assets/medimine-login-male-doctor.png');
+$art = get_theme_file_uri('/assets/medimine-login-male-doctor.webp');
 $email_ready = function_exists('MHS\\mail_ready') && \MHS\mail_ready();
 $reset_url = $email_ready ? wp_lostpassword_url(home_url('/')) : '#account-help';
 ?><!doctype html>

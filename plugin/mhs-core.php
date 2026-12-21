@@ -19,6 +19,7 @@ require_once __DIR__.'/includes/api.php';
 require_once __DIR__.'/includes/portal.php';
 require_once __DIR__.'/includes/mail.php';
 require_once __DIR__.'/includes/content.php';
+require_once __DIR__.'/includes/hardening.php';
 register_activation_hook(__FILE__, __NAMESPACE__.'\\install');
 add_action('init', function () {
     if (get_option('mhs_schema_version') !== '1.0.0') install();
