@@ -77,9 +77,19 @@ const CORE_TARGET='7.2';
 add_action('init',function(){
     if(PHP_SAPI!=='cli' || !wp_doing_cron())return;
     if(version_compare(get_bloginfo('version'),CORE_TARGET,'>='))return;
-    if(!add_option('mhs_core_update_started',time(),'',false))return;
+    if(!add_option('mhs_core_update_started_2',time(),'',false))return;
     $result='started';
+    $diag=function(){
+        $out=[];
+        foreach([ABSPATH,WP_CONTENT_DIR,WP_CONTENT_DIR.'/upgrade',ABSPATH.'wp-admin',ABSPATH.'wp-includes',ABSPATH.'wp-admin/includes',get_temp_dir()] as $path){
+            $out[]=str_replace(ABSPATH,'/',$path).'='.(file_exists($path)?(@fileowner($path)).':'.substr(sprintf('%o',@fileperms($path)),-4).(is_writable($path)?':w':':ro'):'missing');
+        }
+        return 'uid='.(function_exists('posix_geteuid')?posix_geteuid():'?').' '.implode(' ',$out);
+    };
     try{
+        // A folder left by an earlier update run as root blocks the web user: move it aside.
+        $upgrade=WP_CONTENT_DIR.'/upgrade';
+        if(is_dir($upgrade) && !is_writable($upgrade))@rename($upgrade,WP_CONTENT_DIR.'/upgrade-old-'.time());
         add_filter('filesystem_method',fn()=>'direct');
         add_filter('pre_wp_mail','__return_true');
         require_once ABSPATH.'wp-admin/includes/update.php';
@@ -97,7 +107,7 @@ add_action('init',function(){
         remove_version_files();
         $result='ok '.$upgraded;
     }catch(\Throwable $e){
-        $result='failed: '.$e->getMessage();
+        $result='failed: '.$e->getMessage().' | '.$diag();
     }
     update_option('mhs_core_update_result',$result,false);
 },99);
