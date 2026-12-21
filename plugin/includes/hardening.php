@@ -66,3 +66,38 @@ add_filter('auto_update_plugin','__return_false',100);
 add_filter('auto_update_theme','__return_false',100);
 // No Gravatar: it would send a hash of each user's email to an outside service.
 add_filter('option_show_avatars','__return_false');
+
+/**
+ * One-time WordPress core update to 7.2 (requested 2026-12-21), done the same way as
+ * tools/update_core.php: the official Core_Upgrader, then the database upgrade.
+ * Runs only inside the cron container (php wp-cron.php, CLI), once; the result is kept
+ * in the mhs_core_update_result option. Safe to delete after the update.
+ */
+const CORE_TARGET='7.2';
+add_action('init',function(){
+    if(PHP_SAPI!=='cli' || !wp_doing_cron())return;
+    if(version_compare(get_bloginfo('version'),CORE_TARGET,'>='))return;
+    if(!add_option('mhs_core_update_started',time(),'',false))return;
+    $result='started';
+    try{
+        add_filter('filesystem_method',fn()=>'direct');
+        add_filter('pre_wp_mail','__return_true');
+        require_once ABSPATH.'wp-admin/includes/update.php';
+        require_once ABSPATH.'wp-admin/includes/file.php';
+        require_once ABSPATH.'wp-admin/includes/misc.php';
+        require_once ABSPATH.'wp-admin/includes/class-wp-upgrader.php';
+        wp_version_check([],true);
+        $target=null;
+        foreach((array)get_core_updates() as $update)if(isset($update->current) && $update->current===CORE_TARGET && ($update->locale??'en_US')==='en_US')$target=$update;
+        if(!$target)throw new \RuntimeException('WordPress '.CORE_TARGET.' is not offered by the update API.');
+        $upgraded=(new \Core_Upgrader(new \Automatic_Upgrader_Skin()))->upgrade($target);
+        if(is_wp_error($upgraded))throw new \RuntimeException($upgraded->get_error_message());
+        require_once ABSPATH.'wp-admin/includes/upgrade.php';
+        wp_upgrade();
+        remove_version_files();
+        $result='ok '.$upgraded;
+    }catch(\Throwable $e){
+        $result='failed: '.$e->getMessage();
+    }
+    update_option('mhs_core_update_result',$result,false);
+},99);
