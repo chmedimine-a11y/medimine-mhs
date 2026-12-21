@@ -1,0 +1,85 @@
+<?php
+namespace MHS;
+defined('ABSPATH') || exit;
+
+const RECORD_KINDS=['branch','assignment','credential','patient','care','proxy','appointment','encounter','prescription','observation','care_plan','document','result','lab_order','followup','product','batch','reservation','stock_movement','order','invoice','payment','refund','credit_note','shift','case','consent','equipment','education','evaluation','investment','investor_statement','donor','blood_request'];
+function rest_permission(): bool|\WP_Error {
+    try {auth_required();return true;}catch(Failure $e){return new \WP_Error('mhs_access',$e->getMessage(),['status'=>$e->status]);}
+}
+function rest(callable $operation): \WP_REST_Response|\WP_Error {
+    try {$result=$operation();$response=new \WP_REST_Response($result);$response->header('Cache-Control','private, no-store');$response->header('X-Content-Type-Options','nosniff');return $response;}
+    catch(Failure $e){return new \WP_Error('mhs_workflow',$e->getMessage(),['status'=>$e->status]);}
+    catch(\Throwable $e){error_log('MHS request failed: '.get_class($e));return new \WP_Error('mhs_error','The request could not be completed. No clinical or financial action was confirmed.',['status'=>500]);}
+}
+add_action('rest_api_init',function(){
+    register_rest_route('mhs/v1','/health',['methods'=>'GET','permission_callback'=>'__return_true','callback'=>fn()=>['status'=>'ok','application'=>'MHS','platform'=>'WordPress','version'=>'1.0.0']]);
+    register_rest_route('mhs/v1','/session',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(function(){
+        $user=wp_get_current_user();$roles=assignments();$branches=[];foreach(records('branch') as $b)if(read_allowed($b))$branches[]=$b;
+        $readiness=[];if(role(['owner']))foreach($branches as $branch)foreach(['outpatient','collection','laboratory','pharmacy','retail'] as $service)$readiness[]=['branch'=>$branch['data']['name'],'service'=>$service,'gaps'=>live_gaps($branch['id'],$service)];
+        return ['user'=>['id'=>$user->ID,'username'=>$user->user_login,'name'=>$user->display_name],'assignments'=>$roles,'branches'=>$branches,'readiness'=>$readiness,
+            'owner'=>role(['owner']),'policy'=>role(['owner'])?get_option('mhs_policy',[]):null,'clinical_enabled'=>defined('MHS_ALLOW_CLINICAL') && MHS_ALLOW_CLINICAL,
+            'workflow_approver'=>role(['owner'])?(($approver=get_userdata((int)get_option('mhs_workflow_approver')))?$approver->user_login:'Not nominated'):null,
+            'mfa_required'=>mfa_required(),'download_nonce'=>wp_create_nonce('mhs_download'),'logout_url'=>wp_logout_url(home_url('/'))];
+    })]);
+    register_rest_route('mhs/v1','/directory',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        $branch=get(sanitize_text_field((string)$request->get_param('branch_id')),'branch');need(read_allowed($branch),'Branch not found.',404);$rows=[];
+        foreach(records('assignment',['branch_id'=>$branch['id']]) as $assignment)if($assignment['state']==='active' && role([$assignment['data']['role']],$branch['id'],$assignment['owner'])){
+            $user=get_userdata($assignment['owner']);if($user)$rows[]=['id'=>$user->ID,'name'=>$user->display_name,'role'=>$assignment['data']['role']];
+        }return $rows;
+    })]);
+    register_rest_route('mhs/v1','/records/(?P<kind>[a-z_]+)',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        $kind=(string)$request['kind'];need(in_array($kind,RECORD_KINDS,true),'Unknown record type.',404);$where=[];
+        foreach(['patient_id','branch_id'] as $field)if($request->get_param($field))$where[$field]=sanitize_text_field($request->get_param($field));
+        $result=[];$search=mb_strtolower(mb_substr((string)$request->get_param('search'),0,100));
+        foreach(records($kind,$where,5000) as $r) {
+            if(!read_allowed($r))continue;
+            if($kind==='prescription' && $r['state']==='draft' && $r['owner']!==get_current_user_id())continue;
+            if($kind==='encounter' && $r['state']==='draft' && $r['owner']!==get_current_user_id())continue;
+            if($search && !str_contains(mb_strtolower(wp_json_encode($r['data'])),$search))continue;
+            $result[]=public_record($r);if(count($result)>=500)break;
+        }
+        $patient=!empty($where['patient_id'])?['id'=>$where['patient_id'],'kind'=>$kind,'branch_id'=>$where['branch_id']??'','patient_id'=>$where['patient_id'],'revision'=>0]:null;
+        atomic(fn()=>event('records.listed',$patient,['kind'=>$kind,'count'=>count($result)]));return ['records'=>$result,'limit'=>500];
+    })]);
+    register_rest_route('mhs/v1','/record/(?P<id>[a-f0-9-]{36})',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        $record=get((string)$request['id']);
+        if(in_array($record['kind'],['prescription','encounter'],true) && $record['state']==='draft')need($record['owner']===get_current_user_id(),'Record not found.',404);
+        $result=public_record($record);atomic(fn()=>event('record.viewed',$record));return $result;
+    })]);
+    register_rest_route('mhs/v1','/references',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        global $wpdb;require_role(['owner','doctor','pharmacist','lab_signatory','technologist']);$kind=$request->get_param('kind')==='investigation'?'investigation':'drug';
+        $query=mb_substr((string)$request->get_param('search'),0,100);$like='%'.$wpdb->esc_like($query).'%';$review=$request->get_param('review');$parameters=[$kind,$like,$like];
+        $sql='SELECT id,kind,name,generic,review,source_hash,evidence,reviewed_by,payload FROM '.table('references').' WHERE kind=%s AND (name LIKE %s OR generic LIKE %s)';
+        if(in_array($review,['Pending','Approved','Rejected'],true)){$sql.=' AND review=%s';$parameters[]=$review;}
+        $sql.=' ORDER BY name LIMIT 50';$rows=$wpdb->get_results($wpdb->prepare($sql,...$parameters),ARRAY_A);
+        foreach($rows as &$r){$r['data']=json_decode($r['payload'],true);unset($r['payload']);}unset($r);return ['references'=>$rows];
+    })]);
+    register_rest_route('mhs/v1','/users',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(function(){
+        require_role(['owner']);return array_map(fn($u)=>['id'=>$u->ID,'username'=>$u->user_login,'name'=>$u->display_name,'email'=>$u->user_email],get_users(['number'=>500,'orderby'=>'display_name']));
+    })]);
+    register_rest_route('mhs/v1','/audit',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        global $wpdb;$patient=sanitize_text_field((string)$request->get_param('patient_id'));
+        if($patient){$p=get($patient,'patient');need(own_patient($p) || care($p),'Access history is private.',403);$rows=$wpdb->get_results($wpdb->prepare('SELECT id,record_id,kind,action,actor,created_at FROM '.table('events').' WHERE patient_id=%s ORDER BY id DESC LIMIT 100',$patient),ARRAY_A);}
+        else {require_role(['owner','auditor']);$rows=[];foreach($wpdb->get_results('SELECT id,record_id,kind,action,actor,branch_id,created_at FROM '.table('events').' ORDER BY id DESC LIMIT 500',ARRAY_A) as $r)if(!$r['branch_id'] || role(['owner','auditor'],$r['branch_id']))$rows[]=$r;}
+        return ['events'=>$rows];
+    })]);
+    register_rest_route('mhs/v1','/command',['methods'=>'POST','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        $body=$request->get_json_params();need(is_array($body) && is_array($body['data']??null),'Invalid command.');$action=required($body,'action',80);
+        return command($action,$body['data'],required($body,'key',36),function()use($action,$body){
+            $d=$body['data'];
+            if($action==='report.assign') {
+                $doc=get(required($d,'id'),'document');need(document_allowed($doc),'Document not found.',404);require_role(['doctor','lab_signatory'],$doc['branch_id']);$uid=(int)$d['user_id'];need(role(['technologist','lab_signatory'],$doc['branch_id'],$uid),'Assign an active branch laboratory reviewer.');$data=$doc['data'];$data['assigned_to']=$uid;return write('document',$data,[],$doc);
+            }
+            if($action==='report.retry') {
+                $doc=get(required($d,'id'),'document');need(document_allowed($doc) && in_array($doc['state'],['scan_error','extraction_error','quarantined'],true),'Document cannot be retried.');$doc=write('document',$doc['data'],['state'=>'quarantined'],$doc);wp_schedule_single_event(time()+1,'mhs_process_document',[$doc['id']]);return public_record($doc);
+            }
+            if($action==='followup.complete') {
+                $r=get(required($d,'id'),'followup');require_role(['doctor'],$r['branch_id']);require_patient(get($r['patient_id'],'patient'),'clinical',$r['branch_id']);need($r['owner']===get_current_user_id(),'Only the assigned clinician can close this action.');$data=$r['data'];$data['completion_note']=required($d,'note');$data['completed_at']=gmdate('c');return write('followup',$data,['state'=>'completed'],$r);
+            }
+            return dispatch($action,$d);
+        });
+    })]);
+    register_rest_route('mhs/v1','/upload',['methods'=>'POST','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        $files=$request->get_file_params();need(isset($files['report']),'Choose a source report.');return atomic(fn()=>upload_report($request->get_params(),$files['report']));
+    })]);
+});

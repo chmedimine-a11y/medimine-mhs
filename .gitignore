@@ -1,0 +1,15 @@
+# Kept off GitHub
+clamav-db/
+migration/
+.env
+.env.*
+*.sql
+*.sql.gz
+*.log
+*.zip
+*.pem
+*.key
+vendor/
+node_modules/
+*.env
+.backup.env

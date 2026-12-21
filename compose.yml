@@ -1,0 +1,112 @@
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: mhswp
+      MARIADB_USER: mhswp
+      MARIADB_PASSWORD: ${MHS_WP_DB_PASSWORD:?set MHS_WP_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MHS_WP_DB_ROOT_PASSWORD:?set MHS_WP_DB_ROOT_PASSWORD}
+    command: ["--innodb-buffer-pool-size=96M", "--max-connections=40"]
+    mem_limit: 384m
+    cpus: 0.5
+    volumes:
+      - wp-db:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    security_opt:
+      - no-new-privileges:true
+  wordpress:
+    build: .
+    image: mhs-wordpress:1.0.0
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WORDPRESS_DB_HOST: mhswp-db-1
+      WORDPRESS_DB_NAME: mhswp
+      WORDPRESS_DB_USER: mhswp
+      WORDPRESS_DB_PASSWORD: ${MHS_WP_DB_PASSWORD:?set MHS_WP_DB_PASSWORD}
+      MHS_WP_LOCAL_PREVIEW: ${MHS_WP_LOCAL_PREVIEW:-0}
+      WORDPRESS_CONFIG_EXTRA: |
+        $$mhs_preview = getenv('MHS_WP_LOCAL_PREVIEW') === '1' && ($$_SERVER['HTTP_HOST'] ?? '') === 'localhost:8766';
+        define('WP_HOME', $$mhs_preview ? 'http://localhost:8766' : 'https://mhs.medimine.com.bd');
+        define('WP_SITEURL', $$mhs_preview ? 'http://localhost:8766' : 'https://mhs.medimine.com.bd');
+        define('FORCE_SSL_ADMIN', !$$mhs_preview);
+        define('DISALLOW_FILE_EDIT', true);
+        define('AUTOMATIC_UPDATER_DISABLED', true);
+        define('WP_ENVIRONMENT_TYPE', 'production');
+        define('DISABLE_WP_CRON', true);
+        define('MHS_ALLOW_CLINICAL', false);
+        define('WP_MEMORY_LIMIT', '256M');
+        if (!$$mhs_preview && isset($$_SERVER['HTTP_X_FORWARDED_PROTO']) && $$_SERVER['HTTP_X_FORWARDED_PROTO'] === 'https') $$_SERVER['HTTPS'] = 'on';
+    ports:
+      - "127.0.0.1:8092:80"
+    volumes:
+      - wp-site:/var/www/html
+      - ./plugin:/var/www/html/wp-content/plugins/medimine-mhs:ro
+      - ./theme:/var/www/html/wp-content/themes/medimine-mhs:ro
+      - wp-private:/var/mhs-private
+      - ./migration:/var/mhs-migration:ro
+    depends_on:
+      db:
+        condition: service_healthy
+    mem_limit: 512m
+    cpus: 0.75
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=256m
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -H 'Host: mhs.medimine.com.bd' -H 'X-Forwarded-Proto: https' http://127.0.0.1/wp-json/mhs/v1/health | grep -q WordPress"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+      start_period: 45s
+    networks:
+      - default
+      - mhs-edge
+      - scanner
+    security_opt:
+      - no-new-privileges:true
+  cron:
+    image: mhs-wordpress:1.0.0
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      WORDPRESS_DB_HOST: mhswp-db-1
+      WORDPRESS_DB_NAME: mhswp
+      WORDPRESS_DB_USER: mhswp
+      WORDPRESS_DB_PASSWORD: ${MHS_WP_DB_PASSWORD:?set MHS_WP_DB_PASSWORD}
+    entrypoint: ["sh", "-c", "while true; do php /var/www/html/wp-cron.php; sleep 30; done"]
+    user: www-data
+    volumes:
+      - wp-site:/var/www/html
+      - ./plugin:/var/www/html/wp-content/plugins/medimine-mhs:ro
+      - wp-private:/var/mhs-private
+    depends_on:
+      wordpress:
+        condition: service_started
+    mem_limit: 256m
+    cpus: 0.5
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=192m
+    networks:
+      - default
+      - scanner
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  wp-db:
+    name: mhswp_wp-db-live
+  wp-site:
+    name: mhswp_wp-site-live
+  wp-private:
+    name: mhswp_wp-private-live
+networks:
+  mhs-edge:
+    external: true
+    name: mhs_default
+  scanner:
+    external: true
+    name: mhsapp_default
