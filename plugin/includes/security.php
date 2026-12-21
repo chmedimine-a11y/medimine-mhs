@@ -75,7 +75,7 @@ add_action('template_redirect',function(){
         header('X-Content-Type-Options: nosniff'); header('X-Robots-Tag: noindex, nofollow');
     }
     if($path==='login') { wp_safe_redirect(wp_login_url(home_url('/portal/')));exit; }
-    if($path==='health') {wp_send_json(['status'=>'ok','application'=>'MHS','platform'=>'WordPress','version'=>'1.0.0','core_update'=>(string)get_option('mhs_core_update_result','none'),'core_update_started'=>(int)get_option('mhs_core_update_started',0)],200);}
+    if($path==='health') {wp_send_json(['status'=>'ok','application'=>'MHS','platform'=>'WordPress','version'=>'1.0.0'],200);}
     if($path==='workspace') { wp_safe_redirect(home_url('/portal/'));exit; }
     if($path==='portal' && !is_user_logged_in()) { auth_redirect();exit; }
     if($path==='portal' && !verified()) { wp_safe_redirect(home_url('/mhs-authenticator/'));exit; }
