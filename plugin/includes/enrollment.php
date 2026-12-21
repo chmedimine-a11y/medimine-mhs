@@ -51,7 +51,7 @@ add_action('template_redirect',function(){
     setcookie('__Host-mhs-signup',$cookie,['expires'=>time()+1800,'path'=>'/','secure'=>true,'httponly'=>true,'samesite'=>'Lax']);
     global $wp_query;$wp_query->is_404=false;
     add_filter('pre_get_document_title',fn()=>'Create your patient account · MHS');status_header(200);get_header();
-    echo '<main id="main" class="mhs-auth mhs-signup"><p class="eyebrow">PATIENT PORTAL</p><h1>Create your account</h1><p>Join Medimine Health System. Your branch will verify your identity before linking your health records.</p>';
+    echo '<main id="main" class="site-main"><div class="mhs-auth mhs-signup"><nav class="welcome-tabs" aria-label="Account access"><a href="'.esc_url(home_url('/')).'">Login</a><span aria-current="page">Sign up</span></nav><p class="welcome-kicker">PATIENT PORTAL</p><h1>Create your account</h1><p>Join Medimine Health System. Your branch will verify your identity before linking your health records.</p>';
     if($error)echo '<p class="mhs-error" role="alert">'.esc_html($error).'</p>';
     echo '<form method="post" action="'.esc_url(home_url('/sign-up/')).'">';wp_nonce_field('mhs_patient_signup');
     echo '<input type="hidden" name="signup_token" value="'.esc_attr($cookie).'">';
@@ -59,6 +59,6 @@ add_action('template_redirect',function(){
         echo '<label for="signup-'.esc_attr($key).'">'.esc_html($label).'<input id="signup-'.esc_attr($key).'" name="'.esc_attr($key).'" type="'.esc_attr($type).'" autocomplete="'.esc_attr($autocomplete).'" maxlength="'.($key==='name'?160:($key==='email'?100:60)).'" value="'.esc_attr((string)($values[$key]??'')).'" required></label>';
     }
     echo '<label for="signup-password">Password<input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required aria-describedby="signup-password-help"></label><small id="signup-password-help">Use at least 12 characters. Avoid reusing a password from another site.</small><label for="signup-confirm">Confirm password<input id="signup-confirm" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="200" required></label>';
-    echo '<div hidden aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div><label class="mhs-signup-ack"><input type="checkbox" name="acknowledge" value="1" required> I understand that my branch must verify my identity before giving me access to clinical records.</label><button type="submit">Create patient account</button></form><p>Already have an account? <a href="'.esc_url(home_url('/')).'">Sign in</a></p><p class="mhs-signup-note">Staff, doctors and investors receive access through an MHS administrator.</p></main>';
+    echo '<div hidden aria-hidden="true"><label>Website<input name="website" tabindex="-1" autocomplete="off"></label></div><label class="mhs-signup-ack"><input type="checkbox" name="acknowledge" value="1" required> I understand that my branch must verify my identity before giving me access to clinical records.</label><button type="submit">Create patient account</button></form><p>Already have an account? <a href="'.esc_url(home_url('/')).'">Sign in</a></p><p class="mhs-signup-note">Staff, doctors and investors receive access through an MHS administrator.</p></div></main>';
     get_footer();exit;
 },5);
