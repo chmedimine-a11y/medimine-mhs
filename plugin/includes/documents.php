@@ -109,14 +109,12 @@ function verify_report(array $d): array {
     return ['document_id'=>$doc['id'],'results'=>$results];
 }
 function prescription_allowed(array $rx): bool {
-    if(read_allowed($rx) && ($rx['state']!=='draft' || $rx['owner']===get_current_user_id()))return true;
-    if($rx['state']!=='draft' && role(['pharmacist'],$rx['branch_id'])) foreach(records('order',['branch_id'=>$rx['branch_id']],5000) as $order)if(($order['data']['prescription_id']??'')===$rx['id'])return true;
-    return false;
+    return read_allowed($rx) && ($rx['state']!=='draft' || $rx['owner']===get_current_user_id());
 }
 function prescription_html(array $rx): string {
     $data=$rx['data'];$s=$data['snapshot'];$html=document_brand().'<h2>'.esc_html($s['branch']['name']).'</h2><p>'.esc_html($s['branch']['address']??'').'</p><hr><p>Patient: '.esc_html($s['patient']['name']).' · '.esc_html($s['patient']['number']).'</p><p>Prescription '.esc_html($rx['id']).' · Version '.(int)$data['version'].' · '.esc_html($rx['state']).' · '.esc_html($data['issued_at']).'</p><p>Allergies: '.esc_html($s['encounter']['allergies']??$s['patient']['allergies']??'Unknown').'</p><table width="100%" border="1" cellpadding="8"><thead><tr><th>Medicine</th><th>Directions</th><th>Quantity</th></tr></thead><tbody>';
     foreach($data['medicines'] as $m)$html.='<tr><td>'.esc_html($m['name'].' '.$m['strength'].' '.$m['form']).'</td><td>'.nl2br(esc_html(implode(' · ',[$m['dose'],$m['route'],$m['frequency'],$m['duration'],$m['instructions']]))).'</td><td>'.esc_html(number_format($m['quantity']/1000,3).' '.$m['sale_unit']).'</td></tr>';
-    $html.='</tbody></table><h3>Advice</h3><p>'.nl2br(esc_html($data['advice'])).'</p><h3>Investigations</h3><p>'.nl2br(esc_html($data['investigations'])).'</p><p>'.esc_html($s['doctor']['name'].' · '.$s['doctor']['qualification'].' · Registration: '.$s['doctor']['registration']).'</p><br><br><p>Doctor’s handwritten signature: __________________________</p><p>This prescription does not require purchase from an MHS pharmacy.</p>';
+    $html.='</tbody></table><h3>Advice</h3><p>'.nl2br(esc_html($data['advice'])).'</p>'.(patient_access(get($rx['patient_id'],'patient'))?'<h3>Investigations</h3><p>'.nl2br(esc_html($data['investigations'])).'</p>':'').'<p>'.esc_html($s['doctor']['name'].' · '.$s['doctor']['qualification'].' · Registration: '.$s['doctor']['registration']).'</p><br><br><p>Doctor’s handwritten signature: __________________________</p><p>This prescription does not require purchase from an MHS pharmacy.</p>';
     return $html;
 }
 function pdf_bytes(string $html): string {
