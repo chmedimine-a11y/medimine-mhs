@@ -45,7 +45,7 @@ function voucher_action(string $action,array $d): array {
     }
     $r=get(required($d,'id'),'voucher');require_role(['finance','owner'],$r['branch_id']);revision($r,$d);$data=$r['data'];$by=get_current_user_id();
     if($action==='voucher.void') {
-        need($r['state']==='approved','Only an approved voucher can be cancelled.');need($data['prepared_by']!==$by,'A different person must cancel this voucher.',403);
+        need($r['state']==='approved','Only an approved voucher can be cancelled.');need(empty($data['payroll_id']),'This voucher pays a salary sheet. Reopen the salary sheet instead.');need($data['prepared_by']!==$by,'A different person must cancel this voucher.',403);
         if($data['shift_id'])need(get($data['shift_id'],'shift')['state']==='open','This voucher belongs to a closed cash shift. Record a new voucher for the correction.');
         $data['cancel_reason']=required($d,'reason');$data['cancelled_by']=$by;$data['cancelled_at']=gmdate('c');return write('voucher',$data,['state'=>'cancelled'],$r);
     }
