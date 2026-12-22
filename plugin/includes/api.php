@@ -22,6 +22,9 @@ add_action('rest_api_init',function(){
             'workflow_approver'=>network_owner()?(($approver=get_userdata((int)get_option('mhs_workflow_approver')))?$approver->user_login:'Not nominated'):null,
             'mfa_required'=>mfa_required(),'download_nonce'=>wp_create_nonce('mhs_download'),'logout_url'=>wp_logout_url(home_url('/'))];
     })]);
+    register_rest_route('mhs/v1','/overview',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        $result=overview((string)($request->get_param('period')?:'month'));atomic(fn()=>event('overview.viewed',null,['period'=>$result['period']]));return $result;
+    })]);
     register_rest_route('mhs/v1','/directory',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
         $branch=get(sanitize_text_field((string)$request->get_param('branch_id')),'branch');need(read_allowed($branch),'Branch not found.',404);$rows=[];
         foreach(records('assignment',['branch_id'=>$branch['id']]) as $assignment)if($assignment['state']==='active' && role([$assignment['data']['role']],$branch['id'],$assignment['owner'])){
