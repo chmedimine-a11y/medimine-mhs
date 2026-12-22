@@ -2,7 +2,7 @@
 namespace MHS;
 defined('ABSPATH') || exit;
 
-const RECORD_KINDS=['branch','assignment','credential','patient','care','proxy','appointment','encounter','prescription','observation','care_plan','document','result','lab_order','followup','product','batch','reservation','stock_movement','order','invoice','payment','refund','credit_note','shift','case','consent','equipment','education','evaluation','investment','investor_statement','donor','blood_request'];
+const RECORD_KINDS=['branch','assignment','credential','patient','care','proxy','appointment','encounter','prescription','observation','care_plan','document','result','lab_order','followup','product','batch','reservation','stock_movement','order','invoice','payment','refund','credit_note','voucher','shift','case','consent','equipment','education','evaluation','investment','investor_statement','donor','blood_request'];
 function rest_permission(): bool|\WP_Error {
     try {auth_required();return true;}catch(Failure $e){return new \WP_Error('mhs_access',$e->getMessage(),['status'=>$e->status]);}
 }
@@ -24,6 +24,9 @@ add_action('rest_api_init',function(){
     })]);
     register_rest_route('mhs/v1','/overview',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
         $result=overview((string)($request->get_param('period')?:'month'));atomic(fn()=>event('overview.viewed',null,['period'=>$result['period']]));return $result;
+    })]);
+    register_rest_route('mhs/v1','/accounts',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
+        $result=accounts((string)($request->get_param('period')?:'month'));atomic(fn()=>event('accounts.viewed',null,['period'=>$result['period']]));return $result;
     })]);
     register_rest_route('mhs/v1','/directory',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
         $branch=get(sanitize_text_field((string)$request->get_param('branch_id')),'branch');need(read_allowed($branch),'Branch not found.',404);$rows=[];

@@ -10,3 +10,5 @@
 .mhs-attention{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:15px}.mhs-attention h3{margin-top:0}.mhs-attention ul{margin:0;padding:0;list-style:none}.mhs-attention li{padding:7px 0;border-top:1px solid #edf2f3}
 @media(max-width:900px){.mhs-metrics-4{grid-template-columns:1fr 1fr;gap:10px}}
 @media(max-width:550px){.mhs-metrics-4 .mhs-card{margin-bottom:0;padding:14px}.mhs-metrics-4{margin-bottom:18px}.mhs-metrics-4 .mhs-metric strong{font-size:21px}.mhs-periods button{flex:1 1 44%}.mhs-chart-overview{height:220px}.mhs-compare th,.mhs-compare td{padding:11px 9px}.mhs-compare td{font-size:13px}.mhs-compare thead th:first-child,.mhs-compare tbody th[scope=row]{position:sticky;left:0;z-index:1;max-width:118px;box-shadow:1px 0 0 #e9eff1}.mhs-attention li button{min-height:36px}}
+.mhs-compare tr.mhs-total th,.mhs-compare tr.mhs-total td{font-weight:700;border-top:1px solid #b9cdd1}
+.mhs-number{white-space:nowrap}
