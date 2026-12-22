@@ -125,8 +125,8 @@ function business(string $action,array $d): array {
         $r=get(required($d,'id'),'order');need($r['owner']===get_current_user_id() || role(['pharmacist','manager'],$r['branch_id']),'Order not found.',404);need($r['state']!=='dispensed','Supplied medicines require a reviewed return/refund workflow.');required($d,'reason');return release_order($r);
       case 'invoice.create':
         $b=required($d,'branch_id');require_role(['cashier','finance'],$b);require_live($b,'outpatient');$p=!empty($d['patient_id'])?get($d['patient_id'],'patient'):null;if($p){need($p['branch_id']===$b,'Patient branch mismatch.');require_patient($p,'billing');}
-        $lines=[];$total=0;need(count($d['lines']??[])>0,'Add billable services.');foreach($d['lines'] as $line){$q=amount($line['quantity']??'1',3);need($q>0,'Quantity must be positive.');$price=amount($line['unit_price']??'');$sum=intdiv($q*$price+500,1000);$lines[]=['name'=>required($line,'name',250),'quantity'=>$q,'unit_price'=>$price,'line_total'=>$sum];$total+=$sum;}
-        return write('invoice',['lines'=>$lines,'total'=>$total,'currency'=>'BDT','authorization'=>required($d,'authorization'),'posted_at'=>gmdate('c')],['branch_id'=>$b,'patient_id'=>$p['id']??'','owner'=>$p['owner']??0,'state'=>'posted']);
+        [$lines,$total,$unlisted]=billed_lines($b,(array)($d['lines']??[]));$basis=$unlisted?required($d,'authorization'):(sanitize_textarea_field($d['authorization']??'')?:'Price list');
+        return write('invoice',['lines'=>$lines,'total'=>$total,'currency'=>'BDT','authorization'=>$basis,'posted_at'=>gmdate('c')],['branch_id'=>$b,'patient_id'=>$p['id']??'','owner'=>$p['owner']??0,'state'=>'posted']);
       case 'shift.open':
         $b=required($d,'branch_id');require_role(['cashier'],$b);foreach(records('shift',['branch_id'=>$b,'owner'=>get_current_user_id()]) as $shift)need($shift['state']!=='open','Close the existing cash shift first.');
         return write('shift',['opening_cash'=>amount($d['opening_cash']??'0'),'opened_at'=>gmdate('c')],['branch_id'=>$b,'owner'=>get_current_user_id(),'state'=>'open']);

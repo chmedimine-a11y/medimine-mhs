@@ -30,6 +30,7 @@ add_action('rest_api_init',function(){
     })]);
     register_rest_route('mhs/v1','/attendance',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(fn()=>attendance_sheet(sanitize_text_field((string)$request->get_param('branch_id')),(string)$request->get_param('date')))]);
     register_rest_route('mhs/v1','/my-work',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(fn()=>my_work())]);
+    register_rest_route('mhs/v1','/prices',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(fn()=>price_list())]);
     register_rest_route('mhs/v1','/directory',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
         $branch=get(sanitize_text_field((string)$request->get_param('branch_id')),'branch');need(read_allowed($branch),'Branch not found.',404);$rows=[];
         foreach(records('assignment',['branch_id'=>$branch['id']]) as $assignment)if($assignment['state']==='active' && role([$assignment['data']['role']],$branch['id'],$assignment['owner'])){
