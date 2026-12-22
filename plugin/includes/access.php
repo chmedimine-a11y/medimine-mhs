@@ -3,13 +3,40 @@ namespace MHS;
 defined('ABSPATH') || exit;
 
 const ROLES=['owner','reception','doctor','nurse','collector','technologist','lab_signatory','pharmacist','cashier','inventory','finance','crm','manager','hr','investor','auditor','blood_coordinator'];
+// Held outside any branch. Covers every branch and is the only role that can change network-wide settings.
+const NETWORK_OWNER='network_owner';
+// A manager runs every operational desk of their own branch. Roles that need a professional credential
+// (doctor, nurse, technologist, lab_signatory, pharmacist) are never implied and must be assigned separately.
+const MANAGER_COVERS=['reception','collector','cashier','inventory','finance','crm','hr','auditor'];
+// Responsibilities a manager may not hand out; these stay with the branch owner or central owner.
+const MANAGER_CANNOT_ASSIGN=['owner','manager','investor','auditor'];
+function covered_roles(string $role): array {
+    if($role==='manager') return ['manager',...MANAGER_COVERS];
+    if($role===NETWORK_OWNER) return [NETWORK_OWNER,'owner','manager',...MANAGER_COVERS];
+    return [$role];
+}
 function assignments(?int $user=null): array {
     $user??=get_current_user_id(); if (!$user || !get_userdata($user)) return [];
     return array_values(array_filter(records('assignment',['owner'=>$user],1000),fn($r)=>$r['state']==='active' && (empty($r['data']['expires_at']) || strtotime($r['data']['expires_at'])>time())));
 }
 function role(array $roles,?string $branch=null,?int $user=null): bool {
-    foreach(assignments($user) as $r) if(in_array($r['data']['role'],$roles,true) && (!$branch || $r['branch_id']===$branch)) return true;
+    foreach(assignments($user) as $r) if(array_intersect(covered_roles($r['data']['role']),$roles) && (!$branch || $r['branch_id']===$branch || $r['data']['role']===NETWORK_OWNER)) return true;
     return false;
+}
+function network_owner(?int $user=null): bool { return role([NETWORK_OWNER],null,$user); }
+function require_network_owner(): void { need(network_owner(),'Only a central owner can do this.',403); }
+/** Roles the current user may grant or revoke in a branch. */
+function assignable_roles(string $branch): array {
+    if(network_owner()) return ROLES;
+    if(role(['owner'],$branch)) return array_values(array_diff(ROLES,['owner']));
+    if(role(['manager'],$branch)) return array_values(array_diff(ROLES,MANAGER_CANNOT_ASSIGN));
+    return [];
+}
+/** Accounts that belong to a branch: created for it, or ever assigned to it. */
+function branch_accounts(string $branch): array {
+    $ids=array_map('intval',get_users(['meta_key'=>'mhs_created_branch','meta_value'=>$branch,'fields'=>'ID','number'=>5000]));
+    foreach(records('assignment',['branch_id'=>$branch],5000) as $r)$ids[]=$r['owner'];
+    return array_values(array_unique($ids));
 }
 function require_role(array $roles,?string $branch=null,?int $user=null): void {
     need(role($roles,$branch,$user),'This action is outside your assigned responsibilities.',403);
@@ -55,7 +82,7 @@ function read_allowed(array $r): bool {
         if(role(ROLES,$r['id']))return true;
         foreach(records('patient',['owner'=>$user]) as $p)if($p['branch_id']===$r['id'])return true;
         return false;
-      case 'assignment': case 'credential': return $r['owner']===$user || role(['owner'],$b);
+      case 'assignment': case 'credential': return $r['owner']===$user || ($b===''?network_owner():role(['owner','manager','hr'],$b));
       case 'patient': return patient_access($r,'registration');
       case 'care': case 'proxy': return $r['owner']===$user || role(['owner'],$b) || care(get($r['patient_id'],'patient'));
       case 'encounter': case 'prescription': case 'observation': case 'care_plan': case 'result': case 'followup':
@@ -65,7 +92,7 @@ function read_allowed(array $r): bool {
       case 'lab_order': return role(['collector'],$b) || (!empty($d['processing_branch']) && role(['technologist','lab_signatory'],$d['processing_branch'])) || patient_access(get($r['patient_id'],'patient'));
       case 'product': return ($r['state']==='approved' && !live_gaps($b,'pharmacy',true)) || role(['pharmacist','inventory'],$b);
       case 'batch': case 'reservation': case 'stock_movement': return role(['pharmacist','inventory'],$b);
-      case 'order': return $r['owner']===$user || role(['pharmacist'],$b);
+      case 'order': return $r['owner']===$user || role(['pharmacist','manager'],$b);
       case 'invoice': case 'payment': case 'refund': case 'credit_note': return role(['cashier','finance'],$b) || ($r['patient_id'] && own_patient(get($r['patient_id'],'patient'),'billing')) || $r['owner']===$user;
       case 'shift': return $r['owner']===$user || role(['finance'],$b);
       case 'case': return ($d['category']??'')==='clinical_safety' ? ($r['patient_id'] && care(get($r['patient_id'],'patient'))) : ($r['author']===$user || role(['crm','manager'],$b));
@@ -83,6 +110,7 @@ function public_record(array $r): array {
     if($r['kind']==='patient' && !patient_access($r)) {
         $r['data']=array_intersect_key($r['data'],array_flip(['number','name','date_of_birth','sex','phone','address','identity_verified']));
     }
+    if(in_array($r['kind'],['assignment','credential'],true)){$account=get_userdata($r['owner']);if($account)$r['data']['person']=$account->display_name;}
     if($r['kind']==='branch') unset($r['data']['internal_notes']);
     if($r['kind']==='document') unset($r['data']['storage_key']);
     if(in_array($r['kind'],['encounter','prescription'],true)){$professional=get_userdata($r['owner']);if($professional)$r['data']['doctor_name']=$professional->display_name;}
