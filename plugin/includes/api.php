@@ -44,8 +44,9 @@ add_action('rest_api_init',function(){
             if(!read_allowed($r))continue;
             if($kind==='prescription' && $r['state']==='draft' && $r['owner']!==get_current_user_id())continue;
             if($kind==='encounter' && $r['state']==='draft' && $r['owner']!==get_current_user_id())continue;
-            if($search && !str_contains(mb_strtolower(wp_json_encode($r['data'])),$search))continue;
-            $result[]=public_record($r);if(count($result)>=500)break;
+            // Search only what this person may see, so a search can never reveal a hidden field.
+            $r=public_record($r);if($search && !str_contains(mb_strtolower(wp_json_encode($r['data'])),$search))continue;
+            $result[]=$r;if(count($result)>=500)break;
         }
         $patient=!empty($where['patient_id'])?['id'=>$where['patient_id'],'kind'=>$kind,'branch_id'=>$where['branch_id']??'','patient_id'=>$where['patient_id'],'revision'=>0]:null;
         atomic(fn()=>event('records.listed',$patient,['kind'=>$kind,'count'=>count($result)]));return ['records'=>$result,'limit'=>500];

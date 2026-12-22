@@ -74,6 +74,11 @@ function patient_access(array $patient,string $purpose='clinical',?string $branc
 function require_patient(array $patient,string $purpose='clinical',?string $branch=null): void {
     need(patient_access($patient,$purpose,$branch),'You do not have the required patient relationship.',403);
 }
+/** A pharmacist with a current credential may read prescriptions written in the same branch, but not the consultation behind them. */
+function dispenser(array $rx): bool {
+    if($rx['state']==='draft' || !role(['pharmacist'],$rx['branch_id']))return false;
+    try{credential(get_current_user_id(),'pharmacist');return true;}catch(Failure $e){return false;}
+}
 function read_allowed(array $r): bool {
     $user=get_current_user_id(); if(!$user) return false;
     $d=$r['data']; $b=$r['branch_id'];
@@ -85,7 +90,8 @@ function read_allowed(array $r): bool {
       case 'assignment': case 'credential': return $r['owner']===$user || ($b===''?network_owner():role(['owner','manager','hr'],$b));
       case 'patient': return patient_access($r,'registration') || patient_access($r,'billing') || role(['pharmacist'],$b);
       case 'care': case 'proxy': return $r['owner']===$user || role(['owner'],$b) || care(get($r['patient_id'],'patient'));
-      case 'encounter': case 'prescription': case 'observation': case 'care_plan': case 'result': case 'followup':
+      case 'prescription': return patient_access(get($r['patient_id'],'patient')) || dispenser($r);
+      case 'encounter': case 'observation': case 'care_plan': case 'result': case 'followup':
         return !empty($r['patient_id']) && patient_access(get($r['patient_id'],'patient'));
       case 'document': return document_allowed($r);
       case 'appointment': return $r['owner']===$user || role(['reception'],$b) || patient_access(get($r['patient_id'],'patient'));
@@ -118,6 +124,12 @@ function public_record(array $r): array {
     }
     if(in_array($r['kind'],['assignment','credential'],true)){$account=get_userdata($r['owner']);if($account)$r['data']['person']=$account->display_name;}
     if($r['kind']==='branch') {unset($r['data']['internal_notes']);if(!role(ROLES,$r['id']))unset($r['data']['opened'],$r['data']['closed']);}
+    if($r['kind']==='prescription') {
+        $patient=get($r['patient_id'],'patient');$snapshot=$r['data']['snapshot']??[];
+        // Allergies come first because they matter most when medicine is handed over.
+        if(!patient_access($patient))$r['data']=['patient_number'=>$patient['data']['number'],'allergies'=>$snapshot['encounter']['allergies']??$patient['data']['allergies']??'Unknown']+array_intersect_key($r['data'],array_flip(['version','issued_at','medicines','advice']))+['doctor_registration'=>$snapshot['doctor']['registration']??''];
+        $r['data']=['patient_name'=>$patient['data']['name']]+$r['data'];
+    }
     if($r['kind']==='document') unset($r['data']['storage_key']);
     if(in_array($r['kind'],['encounter','prescription'],true)){$professional=get_userdata($r['owner']);if($professional)$r['data']['doctor_name']=$professional->display_name;}
     foreach(['verified_by','reviewed_by','released_by','prepared_by','approved_by','rejected_by','cancelled_by'] as $field)if(!empty($r['data'][$field])){$professional=get_userdata((int)$r['data'][$field]);if($professional)$r['data'][$field.'_name']=$professional->display_name;}

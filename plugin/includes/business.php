@@ -23,6 +23,11 @@ function release_prescription_holds(array $rx): void {
         write('followup',['kind'=>'prescription_change','order_id'=>$order['id'],'note'=>'Prescription changed; review supply and notify the responsible team.'],index_for($rx,['owner'=>$order['data']['reviewed_by']??$rx['owner'],'state'=>'open']));
     }
 }
+/** Only the same medicine counts as prescribed: the same catalogue entry, or the same name, strength and form. */
+function prescribed_product(array $product,array $medicine): bool {
+    $same=$product['drug_id']?$product['drug_id']===$medicine['drug_id']:strcasecmp($product['name'],$medicine['name'])===0 && $product['strength']===$medicine['strength'] && $product['form']===$medicine['form'];
+    return $same && $product['sale_unit']===$medicine['sale_unit'];
+}
 function order_source(array $order): ?array {
     if(!empty($order['data']['prescription_id'])) { $rx=get($order['data']['prescription_id'],'prescription');need($rx['state']==='issued','The prescription changed or was withdrawn. Review again.');return $rx; }
     if(!empty($order['data']['external_document'])) {$doc=get($order['data']['external_document'],'document');need(in_array($doc['state'],['clean','extracted','accepted'],true),'The external prescription must pass file checks.');return $doc;}
@@ -56,9 +61,9 @@ function business(string $action,array $d): array {
         write('stock_movement',['kind'=>'received','batch_id'=>$batch['id'],'quantity'=>$quantity,'reason'=>'Verified supplier receipt'],['branch_id'=>$b,'state'=>'posted']);return $batch;
       case 'order.create':
         $b=required($d,'branch_id');$isPharmacist=role(['pharmacist'],$b);require_live($b,'pharmacy',!$isPharmacist);if($isPharmacist)credential(get_current_user_id(),'pharmacist');
-        $patient=!empty($d['patient_id'])?get($d['patient_id'],'patient'):null;
-        if($patient) {need($patient['branch_id']===$b,'Patient branch mismatch.');need(own_patient($patient) || ($isPharmacist && !empty($patient['data']['identity_verified'])),'Verify patient identity and account association.',403);}
         $rx=!empty($d['prescription_id'])?get($d['prescription_id'],'prescription'):null;
+        $patient=!empty($d['patient_id'])?get($d['patient_id'],'patient'):($rx?get($rx['patient_id'],'patient'):null);
+        if($patient) {need($patient['branch_id']===$b,'Patient branch mismatch.');need(own_patient($patient) || ($isPharmacist && !empty($patient['data']['identity_verified'])),'Verify patient identity and account association.',403);}
         if($rx)need($patient && $rx['patient_id']===$patient['id'] && $rx['state']==='issued','Choose this patient’s currently issued prescription.');
         $external=!empty($d['external_document'])?get($d['external_document'],'document'):null;
         if($external)need($external['data']['kind']==='prescription' && ($external['author']===get_current_user_id() || $isPharmacist) && $external['branch_id']===$b,'External prescription association is invalid.');
@@ -70,9 +75,9 @@ function business(string $action,array $d): array {
             if($p['sale_eligibility']==='prescription_required') {
                 need($rx || $external,'An appropriate prescription is required.');
                 if($rx) {
-                    $position=(int)($raw['prescription_line']??-1);$medicine=$rx['data']['medicines'][$position]??null;need((bool)$medicine,'Select the matching prescription line.');
-                    $match=($p['drug_id'] && $p['drug_id']===$medicine['drug_id']) || (!$p['drug_id'] && strcasecmp($p['name'],$medicine['name'])===0 && $p['strength']===$medicine['strength'] && $p['form']===$medicine['form']);
-                    need($match && $p['sale_unit']===$medicine['sale_unit'],'Product identity or sale unit does not match the prescription. A pharmacist must resolve any substitution separately.');
+                    $position=null;
+                    foreach($rx['data']['medicines'] as $i=>$candidate)if(!isset($seen[$candidate['course_id']]) && prescribed_product($p,$candidate)){$position=$i;break;}
+                    need($position!==null,$p['name'].' does not match a medicine on this prescription. Name, strength, form and sale unit must be the same. A pharmacist must resolve any substitution separately.');$medicine=$rx['data']['medicines'][$position];
                     $line['course_id']=$medicine['course_id'];$line['authorized_quantity']=$medicine['quantity'];$line['prescription_line']=$position;
                 } else {$line['course_id']='external:'.$external['id'].':'.$product['id'];}
             }
