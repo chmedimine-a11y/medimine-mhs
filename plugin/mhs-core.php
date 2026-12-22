@@ -23,7 +23,27 @@ require_once __DIR__.'/includes/hardening.php';
 register_activation_hook(__FILE__, __NAMESPACE__.'\\install');
 add_action('init', function () {
     if (get_option('mhs_schema_version') !== '1.0.0') install();
+    if (!get_option('mhs_network_owner_ready')) migrate_network_owner();
 });
+
+/** Moves the existing site owner to the central owner role once. Other branch owners keep their branch only. */
+function migrate_network_owner(): void {
+    if (get_transient('mhs_network_owner_retry')) return;
+    set_transient('mhs_network_owner_retry', 1, 300);
+    try {
+        atomic(function () {
+            $users=[];
+            foreach (records('assignment', ['state'=>'active'], 5000) as $r) {
+                if ($r['data']['role']===NETWORK_OWNER) { update_option('mhs_network_owner_ready', 1); return; }
+                if ($r['data']['role']==='owner' && user_can($r['owner'], 'manage_options')) $users[$r['owner']]=true;
+            }
+            foreach (array_keys($users) as $user) write('assignment',
+                ['role'=>NETWORK_OWNER,'reason'=>'Existing site owner moved to the central owner role','expires_at'=>''],
+                ['branch_id'=>'','owner'=>$user,'state'=>'active','unique_ref'=>'role:'.$user.'::'.NETWORK_OWNER]);
+            if ($users) update_option('mhs_network_owner_ready', 1);
+        });
+    } catch (\Throwable $e) { error_log('MHS central owner setup will be retried: '.$e->getMessage()); }
+}
 
 function install(): void {
     install_tables();

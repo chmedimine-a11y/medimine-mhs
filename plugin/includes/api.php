@@ -15,10 +15,11 @@ add_action('rest_api_init',function(){
     register_rest_route('mhs/v1','/health',['methods'=>'GET','permission_callback'=>'__return_true','callback'=>fn()=>['status'=>'ok','application'=>'MHS','platform'=>'WordPress','version'=>'1.0.0']]);
     register_rest_route('mhs/v1','/session',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(function(){
         $user=wp_get_current_user();$roles=assignments();$branches=[];foreach(records('branch') as $b)if(read_allowed($b))$branches[]=$b;
-        $readiness=[];if(role(['owner']))foreach($branches as $branch)foreach(['outpatient','collection','laboratory','pharmacy','retail'] as $service)$readiness[]=['branch'=>$branch['data']['name'],'service'=>$service,'gaps'=>live_gaps($branch['id'],$service)];
+        $readiness=[];foreach($branches as $branch)if(role(['owner'],$branch['id']))foreach(['outpatient','collection','laboratory','pharmacy','retail'] as $service)$readiness[]=['branch'=>$branch['data']['name'],'service'=>$service,'gaps'=>live_gaps($branch['id'],$service)];
         return ['user'=>['id'=>$user->ID,'username'=>$user->user_login,'name'=>$user->display_name],'assignments'=>$roles,'branches'=>$branches,'readiness'=>$readiness,
-            'owner'=>role(['owner']),'policy'=>role(['owner'])?get_option('mhs_policy',[]):null,'clinical_enabled'=>defined('MHS_ALLOW_CLINICAL') && MHS_ALLOW_CLINICAL,
-            'workflow_approver'=>role(['owner'])?(($approver=get_userdata((int)get_option('mhs_workflow_approver')))?$approver->user_login:'Not nominated'):null,
+            'owner'=>role(['owner']),'network_owner'=>network_owner(),'roles'=>array_values(array_unique(array_merge([],...array_map(fn($r)=>covered_roles($r['data']['role']),$roles)))),
+            'assignable_roles'=>array_values(array_unique(array_merge([],...array_map(fn($b)=>assignable_roles($b['id']),$branches)))),'policy'=>network_owner()?get_option('mhs_policy',[]):null,'clinical_enabled'=>defined('MHS_ALLOW_CLINICAL') && MHS_ALLOW_CLINICAL,
+            'workflow_approver'=>network_owner()?(($approver=get_userdata((int)get_option('mhs_workflow_approver')))?$approver->user_login:'Not nominated'):null,
             'mfa_required'=>mfa_required(),'download_nonce'=>wp_create_nonce('mhs_download'),'logout_url'=>wp_logout_url(home_url('/'))];
     })]);
     register_rest_route('mhs/v1','/directory',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
@@ -55,12 +56,22 @@ add_action('rest_api_init',function(){
         foreach($rows as &$r){$r['data']=json_decode($r['payload'],true);unset($r['payload']);}unset($r);return ['references'=>$rows];
     })]);
     register_rest_route('mhs/v1','/users',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(function(){
-        require_role(['owner']);return array_map(fn($u)=>['id'=>$u->ID,'username'=>$u->user_login,'name'=>$u->display_name,'email'=>$u->user_email],get_users(['number'=>500,'orderby'=>'display_name']));
+        require_role(['owner','manager']);$query=['number'=>500,'orderby'=>'display_name'];
+        if(!network_owner()){$ids=[];foreach(assignments() as $r)if(role(['owner','manager'],$r['branch_id']))$ids=array_merge($ids,branch_accounts($r['branch_id']));$query['include']=array_values(array_unique($ids))?:[0];}
+        return array_map(fn($u)=>['id'=>$u->ID,'username'=>$u->user_login,'name'=>$u->display_name,'email'=>$u->user_email],get_users($query));
     })]);
     register_rest_route('mhs/v1','/audit',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
         global $wpdb;$patient=sanitize_text_field((string)$request->get_param('patient_id'));
         if($patient){$p=get($patient,'patient');need(own_patient($p) || care($p),'Access history is private.',403);$rows=$wpdb->get_results($wpdb->prepare('SELECT id,record_id,kind,action,actor,created_at FROM '.table('events').' WHERE patient_id=%s ORDER BY id DESC LIMIT 100',$patient),ARRAY_A);}
-        else {require_role(['owner','auditor']);$rows=[];foreach($wpdb->get_results('SELECT id,record_id,kind,action,actor,branch_id,created_at FROM '.table('events').' ORDER BY id DESC LIMIT 500',ARRAY_A) as $r)if(!$r['branch_id'] || role(['owner','auditor'],$r['branch_id']))$rows[]=$r;}
+        else {
+            require_role(['owner','auditor']);$columns='SELECT id,record_id,kind,action,actor,branch_id,created_at FROM '.table('events');
+            if(network_owner())$rows=$wpdb->get_results($columns.' ORDER BY id DESC LIMIT 500',ARRAY_A);
+            else {
+                // Events with no branch (sign-ins, network policy) belong to the central owner only.
+                $ids=[];foreach(assignments() as $r)if($r['branch_id']!=='' && role(['owner','auditor'],$r['branch_id']))$ids[]=$r['branch_id'];$ids=array_values(array_unique($ids));
+                $rows=$wpdb->get_results($wpdb->prepare($columns.' WHERE branch_id IN ('.implode(',',array_fill(0,count($ids),'%s')).') ORDER BY id DESC LIMIT 500',...$ids),ARRAY_A);
+            }
+        }
         return ['events'=>$rows];
     })]);
     register_rest_route('mhs/v1','/command',['methods'=>'POST','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){

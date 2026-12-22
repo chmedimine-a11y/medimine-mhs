@@ -122,7 +122,7 @@ function business(string $action,array $d): array {
         }
         $data=$r['data'];$data['handover_note']=required($d,'handover_note');$data['dispensed_by']=get_current_user_id();$data['dispensed_at']=gmdate('c');return write('order',$data,['state'=>'dispensed'],$r);
       case 'order.cancel':
-        $r=get(required($d,'id'),'order');need($r['owner']===get_current_user_id() || role(['pharmacist'],$r['branch_id']),'Order not found.',404);need($r['state']!=='dispensed','Supplied medicines require a reviewed return/refund workflow.');required($d,'reason');return release_order($r);
+        $r=get(required($d,'id'),'order');need($r['owner']===get_current_user_id() || role(['pharmacist','manager'],$r['branch_id']),'Order not found.',404);need($r['state']!=='dispensed','Supplied medicines require a reviewed return/refund workflow.');required($d,'reason');return release_order($r);
       case 'invoice.create':
         $b=required($d,'branch_id');require_role(['cashier','finance'],$b);require_live($b,'outpatient');$p=!empty($d['patient_id'])?get($d['patient_id'],'patient'):null;if($p){need($p['branch_id']===$b,'Patient branch mismatch.');require_patient($p,'billing');}
         $lines=[];$total=0;need(count($d['lines']??[])>0,'Add billable services.');foreach($d['lines'] as $line){$q=amount($line['quantity']??'1',3);need($q>0,'Quantity must be positive.');$price=amount($line['unit_price']??'');$sum=intdiv($q*$price+500,1000);$lines[]=['name'=>required($line,'name',250),'quantity'=>$q,'unit_price'=>$price,'line_total'=>$sum];$total+=$sum;}
