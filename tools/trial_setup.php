@@ -1,7 +1,7 @@
 <?php
 // Fills a practice copy of MHS with three branches and made-up people. Run once with PHP CLI; it refuses to touch anything but a practice copy.
 if(PHP_SAPI!=='cli')exit(1);
-define('WP_INSTALLING',true);$_SERVER['HTTPS']='on';$_SERVER['HTTP_HOST']=getenv('MHS_TRIAL_HOST')?:'mhs-test.medimine.com.bd';
+define('WP_INSTALLING',true);$_SERVER['HTTPS']='on';$_SERVER['HTTP_HOST']=getenv('MHS_TRIAL_HOST')?:'mhs-test.srv1740674.hstgr.cloud';
 require (getenv('MHS_WP_ROOT')?:'/var/www/html').'/wp-load.php';
 if(!defined('MHS_TRIAL') || !MHS_TRIAL || $_SERVER['HTTP_HOST']==='mhs.medimine.com.bd')throw new RuntimeException('This is not a practice copy.');
 $password=(string)getenv('MHS_TRIAL_OWNER_PASSWORD');if(strlen($password)<12)throw new RuntimeException('Set MHS_TRIAL_OWNER_PASSWORD to at least 12 characters.');
