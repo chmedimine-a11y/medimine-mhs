@@ -28,7 +28,7 @@ function overview_period(string $period): array {
 /** Counts and totals only: no patient names, results or notes. Money is in paisa. */
 function branch_figures(array $branch,string $from,string $to): array {
     $b=$branch['id'];$in=fn(string $day)=>$day>=$from && $day<=$to;
-    $f=array_fill_keys(['patients_new','patients_total','appointments','appointments_completed','samples','reports_pending','reports_released','billed','billed_pharmacy','collected','refunded','other_income','expenses','balance','vouchers_waiting','due','out_of_stock','expiring_batches','expired_batches','refunds_waiting','open_cases','open_shifts','staff','equipment_overdue'],0);
+    $f=array_fill_keys(['patients_new','patients_total','appointments','appointments_completed','samples','reports_pending','reports_released','billed','billed_pharmacy','collected','refunded','other_income','expenses','balance','vouchers_waiting','due','out_of_stock','expiring_batches','expired_batches','refunds_waiting','open_cases','open_shifts','staff','employees','absent_today','leave_waiting','salary_waiting','equipment_overdue'],0);
     $daily=[];$net=function(string $day,int $amount)use(&$daily){$daily[$day]=($daily[$day]??0)+$amount;};
     foreach(all_records('patient',$b) as $r){$f['patients_total']++;if($in(local_day($r['created_at'])))$f['patients_new']++;}
     foreach(all_records('appointment',$b) as $r)if($in(local_day($r['data']['starts_at'])) && !in_array($r['state'],['cancelled','no_show'],true)){$f['appointments']++;if($r['state']==='completed')$f['appointments_completed']++;}
@@ -68,6 +68,10 @@ function branch_figures(array $branch,string $from,string $to): array {
     foreach(all_records('case',$b) as $r)if(!in_array($r['state'],['resolved','closed'],true))$f['open_cases']++;
     foreach(all_records('shift',$b) as $r)if($r['state']==='open')$f['open_shifts']++;
     $staff=[];foreach(all_records('assignment',$b) as $r)if($r['state']==='active' && (empty($r['data']['expires_at']) || strtotime($r['data']['expires_at'])>time()))$staff[$r['owner']]=true;$f['staff']=count($staff);
+    foreach(all_records('employee',$b) as $r)if(employed_on($r,today()))$f['employees']++;
+    foreach(all_records('attendance',$b) as $r)if($r['data']['date']===today())$f['absent_today']=count(array_keys($r['data']['marks'],'absent',true));
+    foreach(all_records('leave',$b) as $r)if($r['state']==='pending')$f['leave_waiting']++;
+    foreach(all_records('payroll',$b) as $r)if($r['state']==='draft')$f['salary_waiting']++;
     foreach(all_records('equipment',$b) as $r)foreach(['service_due','calibration_due'] as $due)if(!empty($r['data'][$due]) && $r['data'][$due]<today()){$f['equipment_overdue']++;break;}
     return ['id'=>$b,'name'=>$branch['data']['name'],'city'=>$branch['data']['city'],'state'=>$branch['state'],'figures'=>$f,'daily'=>$daily];
 }

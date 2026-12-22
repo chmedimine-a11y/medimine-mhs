@@ -94,6 +94,8 @@ function read_allowed(array $r): bool {
       case 'batch': case 'reservation': case 'stock_movement': return role(['pharmacist','inventory'],$b);
       case 'order': return $r['owner']===$user || role(['pharmacist','manager'],$b);
       case 'invoice': case 'payment': case 'refund': case 'credit_note': return role(['cashier','finance'],$b) || ($r['patient_id'] && own_patient(get($r['patient_id'],'patient'),'billing')) || $r['owner']===$user;
+      case 'employee': case 'leave': return ($r['owner']>0 && $r['owner']===$user) || role(['hr','owner'],$b);
+      case 'payroll': return role(['hr','finance','owner'],$b);
       case 'voucher': return $r['owner']===$user || role(['finance','owner'],$b);
       case 'shift': return $r['owner']===$user || role(['finance'],$b);
       case 'case': return ($d['category']??'')==='clinical_safety' ? ($r['patient_id'] && care(get($r['patient_id'],'patient'))) : ($r['author']===$user || role(['crm','manager'],$b));

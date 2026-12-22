@@ -175,6 +175,7 @@ function dispatch(string $action,array $d): array {
         $data=$old['data'];unset($data['released_at'],$data['released_by'],$data['snapshot']);$data['previous']=$old['id'];$data['amendment_reason']=required($d,'reason');$data['results']=[];$data['qc_evidence']='';$data['tracking'][]=['state'=>'amendment_started','actor'=>get_current_user_id(),'at'=>gmdate('c')];
         return write('lab_order',$data,index_for($old,['owner'=>get_current_user_id(),'state'=>'processing']));
       case 'product.save': case 'stock.receive': case 'order.create': case 'order.review': case 'order.reserve': case 'order.dispense': case 'order.cancel': case 'invoice.create': case 'payment.record': case 'refund.request': case 'refund.approve': case 'shift.open': case 'shift.close': return business($action,$d);
+      case 'employee.save': case 'attendance.save': case 'leave.request': case 'leave.approve': case 'leave.reject': case 'leave.cancel': case 'payroll.prepare': case 'payroll.refresh': case 'payroll.adjust': case 'payroll.approve': case 'payroll.reopen': return hr_action($action,$d);
       case 'voucher.payment': case 'voucher.income': case 'voucher.approve': case 'voucher.reject': case 'voucher.void': return voucher_action($action,$d);
       case 'reference.review':
         $kind=required($d,'kind');require_role($kind==='drug'?['doctor','pharmacist']:['doctor','lab_signatory']);credential(get_current_user_id(),role(['doctor'])?'doctor':($kind==='drug'?'pharmacist':'lab_signatory'));

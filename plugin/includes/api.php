@@ -2,7 +2,7 @@
 namespace MHS;
 defined('ABSPATH') || exit;
 
-const RECORD_KINDS=['branch','assignment','credential','patient','care','proxy','appointment','encounter','prescription','observation','care_plan','document','result','lab_order','followup','product','batch','reservation','stock_movement','order','invoice','payment','refund','credit_note','voucher','shift','case','consent','equipment','education','evaluation','investment','investor_statement','donor','blood_request'];
+const RECORD_KINDS=['branch','assignment','credential','patient','care','proxy','appointment','encounter','prescription','observation','care_plan','document','result','lab_order','followup','product','batch','reservation','stock_movement','order','invoice','payment','refund','credit_note','voucher','employee','leave','payroll','shift','case','consent','equipment','education','evaluation','investment','investor_statement','donor','blood_request'];
 function rest_permission(): bool|\WP_Error {
     try {auth_required();return true;}catch(Failure $e){return new \WP_Error('mhs_access',$e->getMessage(),['status'=>$e->status]);}
 }
@@ -17,7 +17,7 @@ add_action('rest_api_init',function(){
         $user=wp_get_current_user();$roles=assignments();$branches=[];foreach(records('branch') as $b)if(read_allowed($b))$branches[]=$b;
         $readiness=[];foreach($branches as $branch)if(role(['owner'],$branch['id']))foreach(['outpatient','collection','laboratory','pharmacy','retail'] as $service)$readiness[]=['branch'=>$branch['data']['name'],'service'=>$service,'gaps'=>live_gaps($branch['id'],$service)];
         return ['user'=>['id'=>$user->ID,'username'=>$user->user_login,'name'=>$user->display_name],'assignments'=>$roles,'branches'=>$branches,'readiness'=>$readiness,
-            'owner'=>role(['owner']),'network_owner'=>network_owner(),'roles'=>array_values(array_unique(array_merge([],...array_map(fn($r)=>covered_roles($r['data']['role']),$roles)))),
+            'owner'=>role(['owner']),'network_owner'=>network_owner(),'has_staff_record'=>count(records('employee',['owner'=>$user->ID],1))>0,'roles'=>array_values(array_unique(array_merge([],...array_map(fn($r)=>covered_roles($r['data']['role']),$roles)))),
             'assignable_roles'=>array_values(array_unique(array_merge([],...array_map(fn($b)=>assignable_roles($b['id']),$branches)))),'policy'=>network_owner()?get_option('mhs_policy',[]):null,'clinical_enabled'=>defined('MHS_ALLOW_CLINICAL') && MHS_ALLOW_CLINICAL,
             'workflow_approver'=>network_owner()?(($approver=get_userdata((int)get_option('mhs_workflow_approver')))?$approver->user_login:'Not nominated'):null,
             'mfa_required'=>mfa_required(),'download_nonce'=>wp_create_nonce('mhs_download'),'logout_url'=>wp_logout_url(home_url('/'))];
@@ -28,6 +28,8 @@ add_action('rest_api_init',function(){
     register_rest_route('mhs/v1','/accounts',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
         $result=accounts((string)($request->get_param('period')?:'month'));atomic(fn()=>event('accounts.viewed',null,['period'=>$result['period']]));return $result;
     })]);
+    register_rest_route('mhs/v1','/attendance',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(fn()=>attendance_sheet(sanitize_text_field((string)$request->get_param('branch_id')),(string)$request->get_param('date')))]);
+    register_rest_route('mhs/v1','/my-work',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(fn()=>my_work())]);
     register_rest_route('mhs/v1','/directory',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
         $branch=get(sanitize_text_field((string)$request->get_param('branch_id')),'branch');need(read_allowed($branch),'Branch not found.',404);$rows=[];
         foreach(records('assignment',['branch_id'=>$branch['id']]) as $assignment)if($assignment['state']==='active' && role([$assignment['data']['role']],$branch['id'],$assignment['owner'])){
