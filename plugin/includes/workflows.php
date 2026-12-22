@@ -38,12 +38,12 @@ function dispatch(string $action,array $d): array {
         $state=$d['state']??'preparing';need(in_array($state,['preparing','active','suspended','closed'],true),'Invalid branch state.');
         $data=['code'=>required($d,'code',30),'name'=>required($d,'name',180),'centre_type'=>$d['centre_type'],'city'=>required($d,'city',100),
             'address'=>plain($d['address']??''),'hours'=>sanitize_text_field($d['hours']??''),'legal_owner'=>sanitize_text_field($d['legal_owner']??''),
-            'legal_owner_verified'=>!empty($d['legal_owner_verified']),'capabilities'=>$old['data']['capabilities']??[]];
+            'legal_owner_verified'=>!empty($d['legal_owner_verified']),'capabilities'=>$old['data']['capabilities']??[],'opened'=>$old['data']['opened']??[],'closed'=>$old['data']['closed']??[]];
         $b=write('branch',$data,['state'=>$state,'unique_ref'=>'branch:'.$data['code']],$old);
         return $b;
       case 'capability.save':
         $b=get(required($d,'branch_id'),'branch');require_role(['owner'],$b['id']);revision($b,$d);
-        $service=required($d,'service');need(in_array($service,['outpatient','collection','laboratory','pharmacy','retail'],true),'Invalid service.');
+        $service=required($d,'service');need(in_array($service,LAUNCH_SERVICES,true),'Invalid service.');
         $owner=(int)($d['owner']??0);if($owner) need(role(ROLES,$b['id'],$owner),'The service owner must have a branch assignment.');
         $data=$b['data'];$data['capabilities'][$service]=['active'=>!empty($d['active']),'owner'=>$owner,'authorization'=>plain($d['authorization']??''),
             'coverage'=>plain($d['coverage']??''),'valid_until'=>sanitize_text_field($d['valid_until']??''),'internet_authorization'=>plain($d['internet_authorization']??''),'reviewed_by'=>get_current_user_id()];
@@ -86,7 +86,7 @@ function dispatch(string $action,array $d): array {
         require_network_owner();$old=get_option('mhs_policy',[]);$policy=$old;
         foreach(['privacy_retention','identity_recovery','consent_policy','downtime_plan','opening_date','backup_destination','restore_evidence','capacity_evidence'] as $field) $policy[$field]=plain((string)($d[$field]??''));
         foreach(['clinical_owner','finance_owner','technical_owner'] as $field) $policy[$field]=(int)($d[$field]??0);
-        // Live approval and verified-backup timestamps are deliberately not writable by this form.
+        // The verified-backup time is deliberately not writable by this form.
         $policy['updated_by']=get_current_user_id();$policy['updated_at']=now();update_option('mhs_policy',$policy,false);event('policy.updated');return $policy;
       case 'patient.create':
         $b=required($d,'branch_id');require_role(['reception'],$b);require_live($b,'outpatient');$number='MHS-'.strtoupper(substr(str_replace('-','',wp_generate_uuid4()),0,12));
@@ -177,6 +177,7 @@ function dispatch(string $action,array $d): array {
       case 'product.save': case 'stock.receive': case 'order.create': case 'order.review': case 'order.reserve': case 'order.dispense': case 'order.cancel': case 'invoice.create': case 'payment.record': case 'refund.request': case 'refund.approve': case 'shift.open': case 'shift.close': return business($action,$d);
       case 'employee.save': case 'attendance.save': case 'leave.request': case 'leave.approve': case 'leave.reject': case 'leave.cancel': case 'payroll.prepare': case 'payroll.refresh': case 'payroll.adjust': case 'payroll.approve': case 'payroll.reopen': return hr_action($action,$d);
       case 'service.save': case 'service.import': case 'service.branch': return service_action($action,$d);
+      case 'launch.open': case 'launch.close': return launch_action($action,$d);
       case 'voucher.payment': case 'voucher.income': case 'voucher.approve': case 'voucher.reject': case 'voucher.void': return voucher_action($action,$d);
       case 'reference.review':
         $kind=required($d,'kind');require_role($kind==='drug'?['doctor','pharmacist']:['doctor','lab_signatory']);credential(get_current_user_id(),role(['doctor'])?'doctor':($kind==='drug'?'pharmacist':'lab_signatory'));

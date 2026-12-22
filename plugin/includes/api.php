@@ -15,8 +15,7 @@ add_action('rest_api_init',function(){
     register_rest_route('mhs/v1','/health',['methods'=>'GET','permission_callback'=>'__return_true','callback'=>fn()=>['status'=>'ok','application'=>'MHS','platform'=>'WordPress','version'=>'1.0.0']]);
     register_rest_route('mhs/v1','/session',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(function(){
         $user=wp_get_current_user();$roles=assignments();$branches=[];foreach(records('branch') as $b)if(read_allowed($b))$branches[]=$b;
-        $readiness=[];foreach($branches as $branch)if(role(['owner'],$branch['id']))foreach(['outpatient','collection','laboratory','pharmacy','retail'] as $service)$readiness[]=['branch'=>$branch['data']['name'],'service'=>$service,'gaps'=>live_gaps($branch['id'],$service)];
-        return ['user'=>['id'=>$user->ID,'username'=>$user->user_login,'name'=>$user->display_name],'assignments'=>$roles,'branches'=>$branches,'readiness'=>$readiness,
+        return ['user'=>['id'=>$user->ID,'username'=>$user->user_login,'name'=>$user->display_name],'assignments'=>$roles,'branches'=>$branches,'readiness'=>launch_rows($branches),'launch_gaps'=>role(['owner','manager'])?network_gaps():[],'trial'=>trial(),
             'owner'=>role(['owner']),'network_owner'=>network_owner(),'has_staff_record'=>count(records('employee',['owner'=>$user->ID],1))>0,'roles'=>array_values(array_unique(array_merge([],...array_map(fn($r)=>covered_roles($r['data']['role']),$roles)))),
             'assignable_roles'=>array_values(array_unique(array_merge([],...array_map(fn($b)=>assignable_roles($b['id']),$branches)))),'policy'=>network_owner()?get_option('mhs_policy',[]):null,'clinical_enabled'=>defined('MHS_ALLOW_CLINICAL') && MHS_ALLOW_CLINICAL,
             'workflow_approver'=>network_owner()?(($approver=get_userdata((int)get_option('mhs_workflow_approver')))?$approver->user_login:'Not nominated'):null,

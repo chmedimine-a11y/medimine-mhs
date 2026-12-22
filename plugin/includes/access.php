@@ -83,7 +83,7 @@ function read_allowed(array $r): bool {
         foreach(records('patient',['owner'=>$user]) as $p)if($p['branch_id']===$r['id'])return true;
         return false;
       case 'assignment': case 'credential': return $r['owner']===$user || ($b===''?network_owner():role(['owner','manager','hr'],$b));
-      case 'patient': return patient_access($r,'registration');
+      case 'patient': return patient_access($r,'registration') || patient_access($r,'billing') || role(['pharmacist'],$b);
       case 'care': case 'proxy': return $r['owner']===$user || role(['owner'],$b) || care(get($r['patient_id'],'patient'));
       case 'encounter': case 'prescription': case 'observation': case 'care_plan': case 'result': case 'followup':
         return !empty($r['patient_id']) && patient_access(get($r['patient_id'],'patient'));
@@ -112,10 +112,12 @@ function read_allowed(array $r): bool {
 function public_record(array $r): array {
     need(read_allowed($r),'Record not found.',404);
     if($r['kind']==='patient' && !patient_access($r)) {
-        $r['data']=array_intersect_key($r['data'],array_flip(['number','name','date_of_birth','sex','phone','address','identity_verified']));
+        // Cashiers, accounts and pharmacists only need to pick the right person for a bill or a sale.
+        $fields=patient_access($r,'registration')?['number','name','date_of_birth','sex','phone','address','identity_verified']:['number','name','phone'];
+        $r['data']=array_intersect_key($r['data'],array_flip($fields));
     }
     if(in_array($r['kind'],['assignment','credential'],true)){$account=get_userdata($r['owner']);if($account)$r['data']['person']=$account->display_name;}
-    if($r['kind']==='branch') unset($r['data']['internal_notes']);
+    if($r['kind']==='branch') {unset($r['data']['internal_notes']);if(!role(ROLES,$r['id']))unset($r['data']['opened'],$r['data']['closed']);}
     if($r['kind']==='document') unset($r['data']['storage_key']);
     if(in_array($r['kind'],['encounter','prescription'],true)){$professional=get_userdata($r['owner']);if($professional)$r['data']['doctor_name']=$professional->display_name;}
     foreach(['verified_by','reviewed_by','released_by','prepared_by','approved_by','rejected_by','cancelled_by'] as $field)if(!empty($r['data'][$field])){$professional=get_userdata((int)$r['data'][$field]);if($professional)$r['data'][$field.'_name']=$professional->display_name;}
@@ -123,18 +125,10 @@ function public_record(array $r): array {
 }
 function live_gaps(string $branch,string $service,bool $internet=false): array {
     if(defined('MHS_TEST_MODE') && MHS_TEST_MODE && PHP_SAPI==='cli') return [];
-    $gaps=[]; $policy=get_option('mhs_policy',[]); $b=get($branch,'branch');
-    if(!defined('MHS_ALLOW_CLINICAL') || !MHS_ALLOW_CLINICAL) $gaps[]='WordPress clinical validation is pending';
-    if(empty($policy['live_enabled'])) $gaps[]='Network live activation is not approved';
-    if($b['state']!=='active' || empty($b['data']['legal_owner_verified'])) $gaps[]='Branch and legal owner require verification';
-    $cap=$b['data']['capabilities'][$service]??[];
-    if(empty($cap['active']) || empty($cap['owner']) || empty($cap['authorization']) || empty($cap['coverage']) || empty($cap['reviewed_by'])) $gaps[]='Service authorization and coverage are incomplete';
-    if(!empty($cap['valid_until']) && $cap['valid_until']<today()) $gaps[]='Service authorization expired';
-    if($internet && empty($cap['internet_authorization'])) $gaps[]='Internet-sale authorization is required';
-    foreach(['privacy_retention','identity_recovery','consent_policy','downtime_plan','clinical_owner','finance_owner','technical_owner','backup_destination','restore_evidence','capacity_evidence'] as $field) if(empty($policy[$field])) $gaps[]=str_replace('_',' ',$field).' is required';
-    if(empty($policy['backup_verified_at']) || strtotime($policy['backup_verified_at'])<time()-900) $gaps[]='A verified off-server backup within 15 minutes is required';
+    $b=get($branch,'branch');$gaps=array_merge(network_gaps(),service_gaps($b,$service,$internet));
+    if(!service_open($b,$service))array_unshift($gaps,'A central owner has not opened this service');
     return $gaps;
 }
 function require_live(string $branch,string $service,bool $internet=false): void {
-    $gaps=live_gaps($branch,$service,$internet); need(!$gaps,'Service is in preparation. '.implode('; ',$gaps),409);
+    $gaps=live_gaps($branch,$service,$internet); need(!$gaps,'This service is not open in this branch. '.implode('; ',$gaps).'.',409);
 }

@@ -1,0 +1,71 @@
+# Practice copy of MHS with made-up patients. It has its own database, files and keys, and runs the same plugin and theme as the live site.
+# Set four different random values in its environment: MHS_TRIAL_DB_PASSWORD, MHS_TRIAL_DB_ROOT_PASSWORD, MHS_TRIAL_DATA_KEY (base64 of 32 bytes) and MHS_TRIAL_OWNER_PASSWORD.
+# Never copy a live key, password or database here. Report file uploads stay unscanned because there is no virus scanner in this copy.
+x-wordpress: &wordpress
+  image: mhs-wordpress:1.0.0
+  environment: &env
+    WORDPRESS_DB_HOST: db
+    WORDPRESS_DB_NAME: mhstrial
+    WORDPRESS_DB_USER: mhstrial
+    WORDPRESS_DB_PASSWORD: ${MHS_TRIAL_DB_PASSWORD:?set MHS_TRIAL_DB_PASSWORD}
+    MHS_WP_DATA_KEY: ${MHS_TRIAL_DATA_KEY:?set MHS_TRIAL_DATA_KEY}
+    MHS_TRIAL_OWNER_PASSWORD: ${MHS_TRIAL_OWNER_PASSWORD:?set MHS_TRIAL_OWNER_PASSWORD}
+    WORDPRESS_CONFIG_EXTRA: |
+      define('WP_HOME', 'https://mhs-test.medimine.com.bd');
+      define('WP_SITEURL', 'https://mhs-test.medimine.com.bd');
+      define('MHS_TRIAL', true);
+      define('MHS_ALLOW_CLINICAL', true);
+      define('DISALLOW_FILE_EDIT', true);
+      define('AUTOMATIC_UPDATER_DISABLED', true);
+      define('WP_ENVIRONMENT_TYPE', 'staging');
+      if (($$_SERVER['HTTP_X_FORWARDED_PROTO'] ?? '') === 'https') $$_SERVER['HTTPS'] = 'on';
+  volumes:
+    - trial-site:/var/www/html
+    - trial-private:/var/mhs-private
+    - /docker/mhs-wordpress/plugin:/var/www/html/wp-content/plugins/medimine-mhs:ro
+    - /docker/mhs-wordpress/theme:/var/www/html/wp-content/themes/medimine-mhs:ro
+    - /docker/mhs-wordpress/tools:/tools:ro
+  security_opt: ["no-new-privileges:true"]
+services:
+  db:
+    image: mariadb:11.4
+    restart: unless-stopped
+    environment:
+      MARIADB_DATABASE: mhstrial
+      MARIADB_USER: mhstrial
+      MARIADB_PASSWORD: ${MHS_TRIAL_DB_PASSWORD}
+      MARIADB_ROOT_PASSWORD: ${MHS_TRIAL_DB_ROOT_PASSWORD:?set MHS_TRIAL_DB_ROOT_PASSWORD}
+    command: ["--innodb-buffer-pool-size=48M", "--max-connections=20"]
+    mem_limit: 256m
+    cpus: 0.3
+    volumes: ["trial-db:/var/lib/mysql"]
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+  wordpress:
+    <<: *wordpress
+    restart: unless-stopped
+    ports: ["127.0.0.1:8093:80"]
+    mem_limit: 384m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD-SHELL", "test -s /var/www/html/wp-config.php && test -s /var/www/html/wp-load.php"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    depends_on:
+      db: {condition: service_healthy}
+  setup:
+    <<: *wordpress
+    restart: "no"
+    user: www-data
+    entrypoint: ["php", "/tools/trial_setup.php"]
+    mem_limit: 256m
+    depends_on:
+      wordpress: {condition: service_healthy}
+volumes:
+  trial-db:
+  trial-site:
+  trial-private:
