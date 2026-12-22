@@ -19,6 +19,7 @@ require_once __DIR__.'/includes/overview.php';
 require_once __DIR__.'/includes/accounts.php';
 require_once __DIR__.'/includes/hr.php';
 require_once __DIR__.'/includes/prices.php';
+require_once __DIR__.'/includes/launch.php';
 require_once __DIR__.'/includes/api.php';
 require_once __DIR__.'/includes/portal.php';
 require_once __DIR__.'/includes/mail.php';
@@ -55,6 +56,6 @@ function install(): void {
     foreach (['staff','patient','doctor','pharmacist','investor'] as $role) {
         add_role('mhs_'.$role, 'MHS '.ucfirst($role), ['read'=>true]);
     }
-    if (!get_option('mhs_policy')) add_option('mhs_policy', ['live_enabled'=>false], '', false);
+    if (!get_option('mhs_policy')) add_option('mhs_policy', [], '', false);
     update_option('mhs_schema_version', '1.0.0', false);
 }

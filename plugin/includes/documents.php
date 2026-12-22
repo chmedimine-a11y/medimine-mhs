@@ -124,7 +124,7 @@ function pdf_bytes(string $html): string {
     $defaults=(new \Mpdf\Config\ConfigVariables())->getDefaults();$fonts=(new \Mpdf\Config\FontVariables())->getDefaults();
     $pdf=new \Mpdf\Mpdf(['tempDir'=>$tmp,'fontDir'=>array_merge($defaults['fontDir'],['/usr/share/fonts/truetype/noto']),
         'fontdata'=>$fonts['fontdata']+['notobengali'=>['R'=>'NotoSansBengali-Regular.ttf','useOTL'=>0xFF]],'autoScriptToLang'=>true,'autoLangToFont'=>true,'default_font'=>'dejavusans']);
-    $pdf->WriteHTML('<style>body{font-family:dejavusans;font-size:10pt}h1{color:#087d75}table{border-collapse:collapse}th{text-align:left}</style>'.$html);
+    $pdf->WriteHTML('<style>body{font-family:dejavusans;font-size:10pt}h1{color:#087d75}table{border-collapse:collapse}th{text-align:left}</style>'.(trial()?'<p style="text-align:center;color:#b3372f"><b>PRACTICE COPY. NOT A REAL DOCUMENT.</b></p>':'').$html);
     return $pdf->Output('','S');
 }
 function lab_html(array $report): string {

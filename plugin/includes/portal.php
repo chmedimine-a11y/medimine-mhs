@@ -3,16 +3,16 @@ namespace MHS;
 defined('ABSPATH') || exit;
 function portal_assets(): void {
     static $loaded=false;if($loaded)return;$loaded=true;
-    wp_enqueue_style('mhs-portal',plugins_url('../assets/portal.css',__FILE__),[],'1.7.0');
+    wp_enqueue_style('mhs-portal',plugins_url('../assets/portal.css',__FILE__),[],'1.8.0');
     wp_enqueue_script('mhs-charts',plugins_url('../assets/chart.umd.js',__FILE__),[],'4.5.1',true);
-    wp_enqueue_script('mhs-portal',plugins_url('../assets/portal.js',__FILE__),['mhs-charts'],'1.8.0',true);
+    wp_enqueue_script('mhs-portal',plugins_url('../assets/portal.js',__FILE__),['mhs-charts'],'1.9.0',true);
     wp_add_inline_script('mhs-portal','window.MHS='.wp_json_encode(['api'=>rest_url('mhs/v1/'),'nonce'=>wp_create_nonce('wp_rest'),'admin'=>admin_url(),'home'=>home_url('/'),'mfa_required'=>mfa_required()]).';','before');
 }
 function portal_html(): string {
     if(!is_user_logged_in())return '<p><a href="'.esc_url(wp_login_url(home_url('/portal/'))).'">Sign in to MHS</a></p>';
     if(!verified())return '<p><a href="'.esc_url(home_url('/mhs-authenticator/')).'">Verify your authenticator</a></p>';
     portal_assets();
-    return '<div id="mhs-app" class="mhs-app"><aside class="mhs-sidebar">'.logo_html('mhs-workspace-logo').'<strong>MHS workspace</strong><nav id="mhs-nav" aria-label="MHS workspace"></nav></aside><section class="mhs-workspace"><div id="mhs-status" role="status"></div><div id="mhs-view"><p>Opening your workspace…</p></div></section></div><dialog id="mhs-dialog"><div class="mhs-dialog-head"><h2 id="mhs-dialog-title"></h2><button type="button" id="mhs-dialog-close" aria-label="Close form">×</button></div><div id="mhs-dialog-error" role="alert"></div><form id="mhs-form"><div id="mhs-fields"></div><div class="mhs-form-actions"><button type="submit">Save</button></div></form></dialog>';
+    return (trial()?'<p class="mhs-trial"><strong>Practice copy.</strong> Use made-up patients only. Nothing here is real.</p>':'').'<div id="mhs-app" class="mhs-app"><aside class="mhs-sidebar">'.logo_html('mhs-workspace-logo').'<strong>MHS workspace</strong><nav id="mhs-nav" aria-label="MHS workspace"></nav></aside><section class="mhs-workspace"><div id="mhs-status" role="status"></div><div id="mhs-view"><p>Opening your workspace…</p></div></section></div><dialog id="mhs-dialog"><div class="mhs-dialog-head"><h2 id="mhs-dialog-title"></h2><button type="button" id="mhs-dialog-close" aria-label="Close form">×</button></div><div id="mhs-dialog-error" role="alert"></div><form id="mhs-form"><div id="mhs-fields"></div><div class="mhs-form-actions"><button type="submit">Save</button></div></form></dialog>';
 }
 add_shortcode('mhs_portal',__NAMESPACE__.'\\portal_html');
 add_shortcode('mhs_pharmacy',function(){
