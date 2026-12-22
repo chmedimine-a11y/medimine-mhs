@@ -10,6 +10,7 @@ x-wordpress: &wordpress
     WORDPRESS_DB_NAME: mhstrial
     WORDPRESS_DB_USER: mhstrial
     WORDPRESS_DB_PASSWORD: ${MHS_TRIAL_DB_PASSWORD:?set MHS_TRIAL_DB_PASSWORD}
+    MHS_PRIVATE_ROOT: /var/mhs-private
     MHS_WP_DATA_KEY: ${MHS_TRIAL_DATA_KEY:?set MHS_TRIAL_DATA_KEY}
     MHS_TRIAL_OWNER_PASSWORD: ${MHS_TRIAL_OWNER_PASSWORD:?set MHS_TRIAL_OWNER_PASSWORD}
     WORDPRESS_CONFIG_EXTRA: |
@@ -62,8 +63,8 @@ services:
   setup:
     <<: *wordpress
     restart: "no"
-    user: www-data
-    entrypoint: ["php", "/tools/trial_setup.php"]
+    # The private folder starts out owned by root, and the website writes to it as www-data.
+    entrypoint: ["sh", "-c", "chown www-data:www-data /var/mhs-private && exec su -s /bin/sh www-data -c 'php /tools/trial_setup.php'"]
     mem_limit: 256m
     depends_on:
       wordpress: {condition: service_healthy}
