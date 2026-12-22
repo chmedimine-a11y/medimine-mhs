@@ -16,6 +16,7 @@ require_once __DIR__.'/includes/enrollment.php';
 require_once __DIR__.'/includes/workflows.php';
 require_once __DIR__.'/includes/documents.php';
 require_once __DIR__.'/includes/overview.php';
+require_once __DIR__.'/includes/accounts.php';
 require_once __DIR__.'/includes/api.php';
 require_once __DIR__.'/includes/portal.php';
 require_once __DIR__.'/includes/mail.php';

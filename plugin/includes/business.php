@@ -135,11 +135,13 @@ function business(string $action,array $d): array {
         $shift=get(required($d,'shift_id'),'shift');need($shift['branch_id']===$b && $shift['owner']===get_current_user_id() && $shift['state']==='open','Use your own open cash shift.');
         $value=amount($d['amount']??'');need($value>0 && $value<=invoice_total($invoice)-paid_total($invoice),'Payment exceeds the outstanding balance.');
         $method=$d['method']??'cash';need(in_array($method,['cash','branch_bank_transfer'],true),'Only confirmed branch payment is supported.');if($method!=='cash')required($d,'reference');
-        return write('payment',['invoice_id'=>$invoice['id'],'amount'=>$value,'method'=>$method,'reference'=>sanitize_text_field($d['reference']??''),'shift_id'=>$shift['id'],'received_at'=>gmdate('c')],index_for($invoice,['owner'=>$invoice['owner'],'state'=>'recorded']));
+        $number=next_number('MR',get($b,'branch'));
+        return write('payment',['receipt_no'=>$number,'invoice_id'=>$invoice['id'],'amount'=>$value,'method'=>$method,'reference'=>sanitize_text_field($d['reference']??''),'shift_id'=>$shift['id'],'received_at'=>gmdate('c')],index_for($invoice,['owner'=>$invoice['owner'],'state'=>'recorded','unique_ref'=>'number:'.$number]));
       case 'shift.close':
         $shift=get(required($d,'id'),'shift');require_role(['cashier'],$shift['branch_id']);need($shift['owner']===get_current_user_id() && $shift['state']==='open','Close your own open shift.');$expected=$shift['data']['opening_cash'];
         foreach(records('payment',['branch_id'=>$shift['branch_id']],5000) as $payment)if($payment['data']['shift_id']===$shift['id'] && $payment['data']['method']==='cash')$expected+=$payment['data']['amount'];
         foreach(records('refund',['branch_id'=>$shift['branch_id']],5000) as $refund)if(($refund['data']['shift_id']??'')===$shift['id'] && ($refund['data']['payout_method']??'')==='cash' && $refund['state']==='approved')$expected-=$refund['data']['amount'];
+        $expected+=drawer_balance($shift);
         $data=$shift['data'];$data['expected_cash']=$expected;$data['counted_cash']=amount($d['counted_cash']??'');$data['variance']=$data['counted_cash']-$expected;$data['close_note']=required($d,'close_note');$data['closed_at']=gmdate('c');return write('shift',$data,['state'=>'closed'],$shift);
       case 'refund.request':
         $payment=get(required($d,'payment_id'),'payment');require_role(['cashier','finance'],$payment['branch_id']);$value=amount($d['amount']??'');$allocated=0;

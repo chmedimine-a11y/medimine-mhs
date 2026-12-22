@@ -28,7 +28,7 @@ function overview_period(string $period): array {
 /** Counts and totals only: no patient names, results or notes. Money is in paisa. */
 function branch_figures(array $branch,string $from,string $to): array {
     $b=$branch['id'];$in=fn(string $day)=>$day>=$from && $day<=$to;
-    $f=array_fill_keys(['patients_new','patients_total','appointments','appointments_completed','samples','reports_pending','reports_released','billed','billed_pharmacy','collected','refunded','due','out_of_stock','expiring_batches','expired_batches','refunds_waiting','open_cases','open_shifts','staff','equipment_overdue'],0);
+    $f=array_fill_keys(['patients_new','patients_total','appointments','appointments_completed','samples','reports_pending','reports_released','billed','billed_pharmacy','collected','refunded','other_income','expenses','balance','vouchers_waiting','due','out_of_stock','expiring_batches','expired_batches','refunds_waiting','open_cases','open_shifts','staff','equipment_overdue'],0);
     $daily=[];$net=function(string $day,int $amount)use(&$daily){$daily[$day]=($daily[$day]??0)+$amount;};
     foreach(all_records('patient',$b) as $r){$f['patients_total']++;if($in(local_day($r['created_at'])))$f['patients_new']++;}
     foreach(all_records('appointment',$b) as $r)if($in(local_day($r['data']['starts_at'])) && !in_array($r['state'],['cancelled','no_show'],true)){$f['appointments']++;if($r['state']==='completed')$f['appointments_completed']++;}
@@ -43,6 +43,11 @@ function branch_figures(array $branch,string $from,string $to): array {
         if($r['state']==='requested')$f['refunds_waiting']++;
         if($r['state']==='approved'){$day=local_day($r['data']['approved_at']);if($in($day)){$f['refunded']+=$r['data']['amount'];$net($day,-$r['data']['amount']);}}
     }
+    foreach(all_records('voucher',$b) as $r) {
+        if($r['state']==='pending')$f['vouchers_waiting']++;
+        if($r['state']==='approved' && $in($r['data']['voucher_date']))$f[$r['data']['type']==='income'?'other_income':'expenses']+=$r['data']['amount'];
+    }
+    $f['balance']=$f['collected']-$f['refunded']+$f['other_income']-$f['expenses'];
     // Cancelling an order leaves its invoice posted, so unpaid bills of cancelled orders are not counted.
     $void=[];foreach(all_records('order',$b) as $r)if(in_array($r['state'],['cancelled','review_required'],true))$void[$r['id']]=true;
     foreach(all_records('invoice',$b) as $r) {
@@ -66,11 +71,14 @@ function branch_figures(array $branch,string $from,string $to): array {
     foreach(all_records('equipment',$b) as $r)foreach(['service_due','calibration_due'] as $due)if(!empty($r['data'][$due]) && $r['data'][$due]<today()){$f['equipment_overdue']++;break;}
     return ['id'=>$b,'name'=>$branch['data']['name'],'city'=>$branch['data']['city'],'state'=>$branch['state'],'figures'=>$f,'daily'=>$daily];
 }
+/** Open branches where the current user holds one of these roles, oldest first so each keeps its place and colour. */
+function led_branches(array $roles): array {
+    $branches=[];foreach(records('branch') as $branch)if($branch['state']!=='closed' && role($roles,$branch['id']))$branches[]=$branch;
+    usort($branches,fn($a,$b)=>strcmp($a['created_at'].$a['id'],$b['created_at'].$b['id']));return $branches;
+}
 function overview(string $period): array {
-    [$from,$to]=overview_period($period);$branches=[];
-    foreach(records('branch') as $branch)if($branch['state']!=='closed' && role(['owner','manager'],$branch['id']))$branches[]=$branch;
+    [$from,$to]=overview_period($period);$branches=led_branches(['owner','manager']);
     need(count($branches)>0,'Branch figures are for branch managers and owners.',403);
-    usort($branches,fn($a,$b)=>strcmp($a['created_at'].$a['id'],$b['created_at'].$b['id']));
     $days=[];for($day=new \DateTimeImmutable($from);$day->format('Y-m-d')<=$to;$day=$day->modify('+1 day'))$days[]=$day->format('Y-m-d');
     $rows=[];$total=[];
     foreach($branches as $branch) {

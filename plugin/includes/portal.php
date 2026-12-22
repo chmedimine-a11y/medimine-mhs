@@ -3,9 +3,9 @@ namespace MHS;
 defined('ABSPATH') || exit;
 function portal_assets(): void {
     static $loaded=false;if($loaded)return;$loaded=true;
-    wp_enqueue_style('mhs-portal',plugins_url('../assets/portal.css',__FILE__),[],'1.4.0');
+    wp_enqueue_style('mhs-portal',plugins_url('../assets/portal.css',__FILE__),[],'1.5.0');
     wp_enqueue_script('mhs-charts',plugins_url('../assets/chart.umd.js',__FILE__),[],'4.5.1',true);
-    wp_enqueue_script('mhs-portal',plugins_url('../assets/portal.js',__FILE__),['mhs-charts'],'1.5.0',true);
+    wp_enqueue_script('mhs-portal',plugins_url('../assets/portal.js',__FILE__),['mhs-charts'],'1.6.0',true);
     wp_add_inline_script('mhs-portal','window.MHS='.wp_json_encode(['api'=>rest_url('mhs/v1/'),'nonce'=>wp_create_nonce('wp_rest'),'admin'=>admin_url(),'home'=>home_url('/'),'mfa_required'=>mfa_required()]).';','before');
 }
 function portal_html(): string {
