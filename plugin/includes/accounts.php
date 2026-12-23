@@ -76,11 +76,11 @@ function branch_accounts_statement(array $branch,string $from,string $to): array
     $in_total=array_sum($income);$out_total=$refunds+array_sum($expenses);
     return ['id'=>$b,'name'=>$branch['data']['name'],'income'=>$income,'refunds'=>$refunds,'expenses'=>$expenses,'money_in'=>$in_total,'money_out'=>$out_total,'balance'=>$in_total-$out_total,'methods'=>$methods,'entry_count'=>count($entries),'entries'=>array_slice($entries,0,300)];
 }
-function accounts(string $period): array {
+function accounts(string $period,bool $trial=false): array {
     [$from,$to]=overview_period($period);$rows=[];
-    foreach(led_branches(['finance','owner']) as $branch)$rows[]=branch_accounts_statement($branch,$from,$to);
+    foreach(led_branches(['finance','owner'],$trial) as $branch)$rows[]=branch_accounts_statement($branch,$from,$to);
     need(count($rows)>0,'Branch accounts are for accounts staff, managers and owners.',403);
-    return ['period'=>$period,'from'=>$from,'to'=>$to,'branches'=>$rows];
+    return ['trial'=>$trial,'period'=>$period,'from'=>$from,'to'=>$to,'branches'=>$rows];
 }
 /** 1250075 paisa -> "Twelve thousand five hundred taka and seventy-five paisa only" (lakh and crore). */
 function amount_words(int $paisa): string {

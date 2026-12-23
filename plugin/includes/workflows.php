@@ -32,24 +32,25 @@ function dispatch(string $action,array $d): array {
     switch($action) {
       case 'branch.save':
         $old=!empty($d['id'])?get($d['id'],'branch'):null;
-        if(!$old)require_network_owner();else{require_role(['owner'],$old['id']);revision($old,$d);}
+        if(!$old)require_network_owner();else{require_role(['owner'],$old['id']);need(!trial_branch($old),'A trial branch cannot be edited. End the trial instead.');revision($old,$d);}
         $types=['Health Point','GP-based Diagnostic Centre','Hospital','Specialized Hospital','Health City'];
         need(in_array($d['centre_type']??'',$types,true),'Select a centre type.');
         $state=$d['state']??'preparing';need(in_array($state,['preparing','active','suspended','closed'],true),'Invalid branch state.');
+        need(!preg_match('/^TRIAL/i',trim((string)($d['code']??''))),'Codes that begin with TRIAL are kept for trials.');
         $data=['code'=>required($d,'code',30),'name'=>required($d,'name',180),'centre_type'=>$d['centre_type'],'city'=>required($d,'city',100),
             'address'=>plain($d['address']??''),'hours'=>sanitize_text_field($d['hours']??''),'legal_owner'=>sanitize_text_field($d['legal_owner']??''),
             'legal_owner_verified'=>!empty($d['legal_owner_verified']),'capabilities'=>$old['data']['capabilities']??[],'opened'=>$old['data']['opened']??[],'closed'=>$old['data']['closed']??[]];
         $b=write('branch',$data,['state'=>$state,'unique_ref'=>'branch:'.$data['code']],$old);
         return $b;
       case 'capability.save':
-        $b=get(required($d,'branch_id'),'branch');require_role(['owner'],$b['id']);revision($b,$d);
+        $b=get(required($d,'branch_id'),'branch');require_role(['owner'],$b['id']);need(!trial_branch($b),'A trial branch needs no service setup.');revision($b,$d);
         $service=required($d,'service');need(in_array($service,LAUNCH_SERVICES,true),'Invalid service.');
         $owner=(int)($d['owner']??0);if($owner) need(role(ROLES,$b['id'],$owner),'The service owner must have a branch assignment.');
         $data=$b['data'];$data['capabilities'][$service]=['active'=>!empty($d['active']),'owner'=>$owner,'authorization'=>plain($d['authorization']??''),
             'coverage'=>plain($d['coverage']??''),'valid_until'=>sanitize_text_field($d['valid_until']??''),'internet_authorization'=>plain($d['internet_authorization']??''),'reviewed_by'=>get_current_user_id()];
         return write('branch',$data,[],$b);
       case 'staff.create':
-        $b=required($d,'branch_id');get($b,'branch');require_role(['owner','manager'],$b);$username=required($d,'username',60);$email=sanitize_email(required($d,'email',200));
+        $b=required($d,'branch_id');require_role(['owner','manager'],$b);need(!trial_branch_id($b),'Create the account in the real branch, then give it a responsibility in the trial.');$username=required($d,'username',60);$email=sanitize_email(required($d,'email',200));
         need(is_email($email)!==false && !username_exists($username) && !email_exists($email),'Username or email is invalid or already assigned.');
         $user=wp_insert_user(['user_login'=>$username,'user_email'=>$email,'display_name'=>required($d,'display_name',160),'user_pass'=>wp_generate_password(64,true,true),'role'=>'mhs_member']);
         need(!is_wp_error($user),'Account could not be created.');
@@ -67,7 +68,7 @@ function dispatch(string $action,array $d): array {
             need(in_array($user,branch_accounts($b),true),'Select an account that belongs to this branch. A central owner can add people from other branches.',403);
         }
         $state=!empty($d['active'])?'active':'revoked';
-        return write('assignment',['role'=>$which,'reason'=>required($d,'reason'),'expires_at'=>!empty($d['expires_at'])?timestamp($d['expires_at']):''],['branch_id'=>$b,'owner'=>$user,'state'=>$state,'unique_ref'=>'role:'.$user.':'.$b.':'.$which],$old);
+        return follow_in_trial(write('assignment',['role'=>$which,'reason'=>required($d,'reason'),'expires_at'=>!empty($d['expires_at'])?timestamp($d['expires_at']):''],['branch_id'=>$b,'owner'=>$user,'state'=>$state,'unique_ref'=>'role:'.$user.':'.$b.':'.$which],$old));
       case 'network_owner.save':
         require_network_owner();$user=(int)($d['user_id']??0);need((bool)get_userdata($user),'Select an existing account.');
         // Nobody can remove their own central access, so at least one central owner always remains.
@@ -76,7 +77,7 @@ function dispatch(string $action,array $d): array {
         need($old || !empty($d['active']),'This account is not a central owner.');
         return write('assignment',['role'=>NETWORK_OWNER,'reason'=>required($d,'reason'),'expires_at'=>''],['branch_id'=>'','owner'=>$user,'state'=>!empty($d['active'])?'active':'revoked','unique_ref'=>'role:'.$user.'::'.NETWORK_OWNER],$old);
       case 'credential.save':
-        $b=required($d,'branch_id');require_role(['owner'],$b);$user=(int)$d['user_id'];
+        $b=required($d,'branch_id');require_role(['owner'],$b);need(!trial_branch_id($b),'Verify the credential in the real branch. It then counts in the trial too.');$user=(int)$d['user_id'];
         need($user!==get_current_user_id(),'Professional credentials require independent verification.',403);
         need(role(ROLES,$b,$user),'The professional must have a branch assignment.');$kind=required($d,'kind');need(in_array($kind,['doctor','pharmacist','lab_signatory'],true),'Invalid credential type.');
         $old=!empty($d['id'])?get($d['id'],'credential'):null;if($old){revision($old,$d);need($old['owner']===$user && $old['branch_id']===$b,'Credential association cannot change.');}
@@ -89,13 +90,13 @@ function dispatch(string $action,array $d): array {
         // The verified-backup time is deliberately not writable by this form.
         $policy['updated_by']=get_current_user_id();$policy['updated_at']=now();update_option('mhs_policy',$policy,false);event('policy.updated');return $policy;
       case 'patient.create':
-        $b=required($d,'branch_id');require_role(['reception'],$b);require_live($b,'outpatient');$number='MHS-'.strtoupper(substr(str_replace('-','',wp_generate_uuid4()),0,12));
+        $b=required($d,'branch_id');require_role(['reception'],$b);require_live($b,'outpatient');$number=(trial_branch_id($b)?'TRIAL-':'MHS-').strtoupper(substr(str_replace('-','',wp_generate_uuid4()),0,12));
         $data=['number'=>$number,'name'=>required($d,'name',160),'date_of_birth'=>sanitize_text_field($d['date_of_birth']??''),'sex'=>sanitize_text_field($d['sex']??''),'phone'=>sanitize_text_field($d['phone']??''),
             'address'=>plain($d['address']??''),'identity_verified'=>!empty($d['identity_verified']),'allergies'=>'Unknown','contact_preferences'=>[]];
         // Patient account linking is a separate verified workflow.
         return write('patient',$data,['branch_id'=>$b,'state'=>'active','unique_ref'=>'patient:'.$number]);
       case 'patient.link':
-        $p=get(required($d,'patient_id'),'patient');require_role(['reception'],$p['branch_id']);need(!empty($p['data']['identity_verified']),'Verify patient identity first.');
+        $p=get(required($d,'patient_id'),'patient');require_role(['reception'],$p['branch_id']);need(!trial_branch_id($p['branch_id']),'A made-up patient cannot be linked to a real account.');need(!empty($p['data']['identity_verified']),'Verify patient identity first.');
         $uid=(int)$d['user_id'];need((bool)get_userdata($uid),'Select an existing, verified account.');need($uid!==get_current_user_id(),'Another team member must link your own account.',403);
         if(get_user_meta($uid,'mhs_self_registered',true))need(!empty($d['account_identity_confirmed']),'Confirm that this patient personally controls the selected portal account.');
         foreach(records('patient',['owner'=>$uid]) as $existing) need($existing['id']===$p['id'],'This account already links another patient.');
@@ -104,6 +105,7 @@ function dispatch(string $action,array $d): array {
         return write('patient',$data,['owner'=>$uid],$p);
       case 'care.assign': case 'proxy.grant':
         $p=get(required($d,'patient_id'),'patient');require_role(['owner','reception'],$p['branch_id']);$uid=(int)$d['user_id'];need((bool)get_userdata($uid),'Select an existing user.');need($action==='care.assign' || $uid!==get_current_user_id(),'You cannot grant yourself access to a patient’s records.',403);
+        need($action==='care.assign' || !trial_branch_id($p['branch_id']),'A made-up patient cannot be shared with a real account.');
         $kind=$action==='care.assign'?'care':'proxy';$data=['reason'=>required($d,'reason'),'expires_at'=>!empty($d['expires_at'])?timestamp($d['expires_at']):''];
         if($kind==='care') need(role(['doctor','nurse'],$p['branch_id'],$uid),'The care assignment requires an active branch clinician.');
         else {$data['scope']=array_values(array_intersect(['clinical','investigations','billing'],(array)($d['scope']??[])));need(count($data['scope'])>0,'Select a proxy scope.');$data['granted_by']=get_current_user_id();}
@@ -177,7 +179,7 @@ function dispatch(string $action,array $d): array {
       case 'product.save': case 'stock.receive': case 'order.create': case 'order.review': case 'order.reserve': case 'order.dispense': case 'order.cancel': case 'invoice.create': case 'payment.record': case 'refund.request': case 'refund.approve': case 'shift.open': case 'shift.close': return business($action,$d);
       case 'employee.save': case 'attendance.save': case 'leave.request': case 'leave.approve': case 'leave.reject': case 'leave.cancel': case 'payroll.prepare': case 'payroll.refresh': case 'payroll.adjust': case 'payroll.approve': case 'payroll.reopen': return hr_action($action,$d);
       case 'service.save': case 'service.import': case 'service.branch': return service_action($action,$d);
-      case 'launch.open': case 'launch.close': return launch_action($action,$d);
+      case 'launch.open': case 'launch.close': case 'trial.start': case 'trial.end': case 'trial.remove': return launch_action($action,$d);
       case 'voucher.payment': case 'voucher.income': case 'voucher.approve': case 'voucher.reject': case 'voucher.void': return voucher_action($action,$d);
       case 'reference.review':
         $kind=required($d,'kind');require_role($kind==='drug'?['doctor','pharmacist']:['doctor','lab_signatory']);credential(get_current_user_id(),role(['doctor'])?'doctor':($kind==='drug'?'pharmacist':'lab_signatory'));
@@ -212,7 +214,7 @@ function dispatch(string $action,array $d): array {
 function create_lab(array $d): array {
     $p=get(required($d,'patient_id'),'patient');$b=$p['branch_id'];require_role(['doctor','collector'],$b);require_patient($p,role(['collector'],$b)?'registration':'clinical',$b);require_live($b,'collection');
     $processing=sanitize_text_field($d['processing_branch']??'');$partner=sanitize_text_field($d['partner_name']??'');need((bool)$processing!==($partner!==''),'Select one processing source: MHS branch or named partner.');
-    if($processing){get($processing,'branch');require_live($processing,'laboratory');}
+    if($processing){need(trial_branch_id($processing)===trial_branch_id($b),'A trial sample must stay inside the trial, and a real sample must stay outside it.');require_live($processing,'laboratory');}
     return write('lab_order',['test_name'=>required($d,'test_name',250),'specimen'=>required($d,'specimen',150),'processing_branch'=>$processing,'partner_name'=>$partner,'barcode'=>'MHS-'.strtoupper(bin2hex(random_bytes(6))),
         'expected_at'=>timestamp(required($d,'expected_at')),'tracking'=>[],'responsible'=>get_current_user_id()],index_for($p,['owner'=>get_current_user_id(),'state'=>'ordered']));
 }

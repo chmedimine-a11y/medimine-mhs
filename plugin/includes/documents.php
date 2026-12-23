@@ -21,6 +21,9 @@ function store_blob(string $id,string $raw): array {
     try{need(fwrite($handle,$bytes)===strlen($bytes),'Private file write incomplete.',503);fflush($handle);if(function_exists('fsync'))fsync($handle);}finally{fclose($handle);}
     return ['storage_key'=>$name,'sha256'=>hash('sha256',$raw)];
 }
+function delete_blob(string $name): void {
+    if(preg_match('/^[a-f0-9]{32}\.bin$/D',$name) && is_file(private_root().'/'.$name))unlink(private_root().'/'.$name);
+}
 function decrypt_document(array $document): string {
     $name=$document['data']['storage_key']??'';need((bool)preg_match('/^[a-f0-9]{32}\.bin$/D',$name),'Invalid file reference.',503);
     $bytes=file_get_contents(private_root().'/'.$name);need(is_string($bytes) && substr($bytes,0,5)==='MHSW1','Invalid encrypted file.',503);
@@ -117,12 +120,12 @@ function prescription_html(array $rx): string {
     $html.='</tbody></table><h3>Advice</h3><p>'.nl2br(esc_html($data['advice'])).'</p>'.(patient_access(get($rx['patient_id'],'patient'))?'<h3>Investigations</h3><p>'.nl2br(esc_html($data['investigations'])).'</p>':'').'<p>'.esc_html($s['doctor']['name'].' · '.$s['doctor']['qualification'].' · Registration: '.$s['doctor']['registration']).'</p><br><br><p>Doctor’s handwritten signature: __________________________</p><p>This prescription does not require purchase from an MHS pharmacy.</p>';
     return $html;
 }
-function pdf_bytes(string $html): string {
+function pdf_bytes(string $html,string $branch=''): string {
     require_once '/opt/mhs-vendor/vendor/autoload.php';$tmp=sys_get_temp_dir().'/mhs-pdf';if(!is_dir($tmp))mkdir($tmp,0700,true);
     $defaults=(new \Mpdf\Config\ConfigVariables())->getDefaults();$fonts=(new \Mpdf\Config\FontVariables())->getDefaults();
     $pdf=new \Mpdf\Mpdf(['tempDir'=>$tmp,'fontDir'=>array_merge($defaults['fontDir'],['/usr/share/fonts/truetype/noto']),
         'fontdata'=>$fonts['fontdata']+['notobengali'=>['R'=>'NotoSansBengali-Regular.ttf','useOTL'=>0xFF]],'autoScriptToLang'=>true,'autoLangToFont'=>true,'default_font'=>'dejavusans']);
-    $pdf->WriteHTML('<style>body{font-family:dejavusans;font-size:10pt}h1{color:#087d75}table{border-collapse:collapse}th{text-align:left}</style>'.(trial()?'<p style="text-align:center;color:#b3372f"><b>PRACTICE COPY. NOT A REAL DOCUMENT.</b></p>':'').$html);
+    $pdf->WriteHTML('<style>body{font-family:dejavusans;font-size:10pt}h1{color:#087d75}table{border-collapse:collapse}th{text-align:left}</style>'.(trial() || trial_branch_id($branch)?'<p style="text-align:center;color:#b3372f"><b>'.(trial()?'PRACTICE COPY':'TRIAL').'. NOT A REAL DOCUMENT.</b></p>':'').$html);
     return $pdf->Output('','S');
 }
 function lab_html(array $report): string {
@@ -136,11 +139,11 @@ add_action('admin_post_mhs_download',function(){
     try {
         auth_required();need(wp_verify_nonce(sanitize_text_field(wp_unslash($_GET['_wpnonce']??'')),'mhs_download')!==false,'Download link expired.',403);$id=sanitize_text_field(wp_unslash($_GET['id']??''));$r=get($id);
         if($r['kind']==='document') {need(document_allowed($r),'Document not found.',404);need(in_array($r['state'],['clean','extracted','extraction_error','accepted'],true),'Document remains quarantined.',403);$raw=decrypt_document($r);$mime=$r['data']['mime'];$name='MHS-report-'.substr($r['id'],0,8).($mime==='application/pdf'?'.pdf':($mime==='image/png'?'.png':'.jpg'));}
-        elseif($r['kind']==='lab_order'){need(read_allowed($r) && !empty($r['data']['released_at']),'Released laboratory report not found.',404);$raw=pdf_bytes(lab_html($r));$mime='application/pdf';$name='MHS-laboratory-'.substr($r['id'],0,8).'.pdf';}
-        elseif($r['kind']==='payment'){need(read_allowed($r),'Receipt not found.',404);$raw=pdf_bytes(receipt_html($r));$mime='application/pdf';$name=($r['data']['receipt_no']??'MHS-receipt-'.substr($r['id'],0,8)).'.pdf';}
-        elseif($r['kind']==='payroll'){$person=sanitize_text_field(wp_unslash($_GET['employee']??''));$raw=pdf_bytes(payslip_html($r,$person));$mime='application/pdf';$name='MHS-payslip-'.$r['data']['month'].'.pdf';}
-        elseif($r['kind']==='voucher'){need(read_allowed($r),'Voucher not found.',404);$raw=pdf_bytes(voucher_html($r));$mime='application/pdf';$name=$r['data']['number'].'.pdf';}
-        else {need($r['kind']==='prescription' && prescription_allowed($r) && !empty($r['data']['issued_at']),'Issued prescription not found.',404);$raw=pdf_bytes(prescription_html($r));$mime='application/pdf';$name='MHS-prescription-'.substr($r['id'],0,8).'.pdf';}
+        elseif($r['kind']==='lab_order'){need(read_allowed($r) && !empty($r['data']['released_at']),'Released laboratory report not found.',404);$raw=pdf_bytes(lab_html($r),$r['branch_id']);$mime='application/pdf';$name='MHS-laboratory-'.substr($r['id'],0,8).'.pdf';}
+        elseif($r['kind']==='payment'){need(read_allowed($r),'Receipt not found.',404);$raw=pdf_bytes(receipt_html($r),$r['branch_id']);$mime='application/pdf';$name=($r['data']['receipt_no']??'MHS-receipt-'.substr($r['id'],0,8)).'.pdf';}
+        elseif($r['kind']==='payroll'){$person=sanitize_text_field(wp_unslash($_GET['employee']??''));$raw=pdf_bytes(payslip_html($r,$person),$r['branch_id']);$mime='application/pdf';$name='MHS-payslip-'.$r['data']['month'].'.pdf';}
+        elseif($r['kind']==='voucher'){need(read_allowed($r),'Voucher not found.',404);$raw=pdf_bytes(voucher_html($r),$r['branch_id']);$mime='application/pdf';$name=$r['data']['number'].'.pdf';}
+        else {need($r['kind']==='prescription' && prescription_allowed($r) && !empty($r['data']['issued_at']),'Issued prescription not found.',404);$raw=pdf_bytes(prescription_html($r),$r['branch_id']);$mime='application/pdf';$name='MHS-prescription-'.substr($r['id'],0,8).'.pdf';}
         atomic(fn()=>event('document.downloaded',$r));nocache_headers();header('Content-Type: '.$mime);header('Content-Disposition: attachment; filename="'.$name.'"');header('X-Content-Type-Options: nosniff');header('Referrer-Policy: no-referrer');echo $raw;exit;
     }catch(Failure $failure){wp_die(esc_html($failure->getMessage()),'MHS',['response'=>$failure->status]);}
 });

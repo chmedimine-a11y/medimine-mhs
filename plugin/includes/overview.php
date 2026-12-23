@@ -75,13 +75,16 @@ function branch_figures(array $branch,string $from,string $to): array {
     foreach(all_records('equipment',$b) as $r)foreach(['service_due','calibration_due'] as $due)if(!empty($r['data'][$due]) && $r['data'][$due]<today()){$f['equipment_overdue']++;break;}
     return ['id'=>$b,'name'=>$branch['data']['name'],'city'=>$branch['data']['city'],'state'=>$branch['state'],'figures'=>$f,'daily'=>$daily];
 }
-/** Open branches where the current user holds one of these roles, oldest first so each keeps its place and colour. */
-function led_branches(array $roles): array {
-    $branches=[];foreach(records('branch') as $branch)if($branch['state']!=='closed' && role($roles,$branch['id']))$branches[]=$branch;
+/**
+ * Open branches where the current user holds one of these roles, oldest first so each keeps its place and colour.
+ * Real and trial branches are never returned together unless $trial is null, so made-up money cannot reach a real total.
+ */
+function led_branches(array $roles,?bool $trial=false): array {
+    $branches=[];foreach(records('branch') as $branch)if($branch['state']!=='closed' && ($trial===null || trial_branch($branch)===$trial) && role($roles,$branch['id']))$branches[]=$branch;
     usort($branches,fn($a,$b)=>strcmp($a['created_at'].$a['id'],$b['created_at'].$b['id']));return $branches;
 }
-function overview(string $period): array {
-    [$from,$to]=overview_period($period);$branches=led_branches(['owner','manager']);
+function overview(string $period,bool $trial=false): array {
+    [$from,$to]=overview_period($period);$branches=led_branches(['owner','manager'],$trial);
     need(count($branches)>0,'Branch figures are for branch managers and owners.',403);
     $days=[];for($day=new \DateTimeImmutable($from);$day->format('Y-m-d')<=$to;$day=$day->modify('+1 day'))$days[]=$day->format('Y-m-d');
     $rows=[];$total=[];
@@ -89,5 +92,5 @@ function overview(string $period): array {
         $row=branch_figures($branch,$from,$to);$row['daily']=array_map(fn($day)=>$row['daily'][$day]??0,$days);$rows[]=$row;
         foreach($row['figures'] as $key=>$value)$total[$key]=($total[$key]??0)+$value;
     }
-    return ['period'=>$period,'from'=>$from,'to'=>$to,'days'=>$days,'branches'=>$rows,'total'=>$total,'generated_at'=>gmdate('c')];
+    return ['trial'=>$trial,'period'=>$period,'from'=>$from,'to'=>$to,'days'=>$days,'branches'=>$rows,'total'=>$total,'generated_at'=>gmdate('c')];
 }
