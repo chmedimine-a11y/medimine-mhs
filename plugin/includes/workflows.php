@@ -28,6 +28,11 @@ function medicines(array $rows,?array $previous=null): array {
         $output[]=$line;
     }return $output;
 }
+/** Replaces any earlier code. The current password keeps working until the new code is used. */
+function issue_activation_code(int $user): string {
+    $code=secrets_token();update_user_meta($user,'mhs_activation_hash',hash('sha256',$code));update_user_meta($user,'mhs_activation_expires',time()+86400);
+    return $code;
+}
 function dispatch(string $action,array $d): array {
     switch($action) {
       case 'branch.save':
@@ -56,8 +61,18 @@ function dispatch(string $action,array $d): array {
         need(!is_wp_error($user),'Account could not be created.');
         // Enrollment is issued by an explicit separate action and is never emailed automatically.
         update_user_meta($user,'mhs_created_branch',$b);
-        $code=secrets_token();update_user_meta($user,'mhs_activation_hash',hash('sha256',$code));update_user_meta($user,'mhs_activation_expires',time()+86400);
+        $code=issue_activation_code($user);
         return ['id'=>(int)$user,'username'=>$username,'state'=>'enrollment_pending','activation_code'=>$code];
+      case 'staff.code':
+        // Whoever holds the code can take over the account, so only a central owner may issue one.
+        require_network_owner();$user=(int)($d['user_id']??0);$account=get_userdata($user);need((bool)$account,'Select an existing account.');
+        need($user!==get_current_user_id(),'Change your own password from your account instead.',403);
+        need(staff($user) || get_user_meta($user,'mhs_created_branch',true),'Select a staff account.');
+        need(!user_can($user,'manage_options') || current_user_can('manage_options'),'Only a site administrator can do this for a site administrator.',403);
+        need(!get_user_meta($user,'mhs_disabled',true),'This account is inactive.');
+        $reason=required($d,'reason');$code=issue_activation_code($user);
+        event('account.code_issued',null,['account_id'=>$user,'reason'=>$reason]);
+        return ['id'=>$user,'username'=>$account->user_login,'state'=>'code_issued','activation_code'=>$code];
       case 'assignment.save':
         $b=required($d,'branch_id');require_role(['owner','manager'],$b);get($b,'branch');$user=(int)($d['user_id']??0);$allowed=assignable_roles($b);
         need((bool)get_userdata($user),'Select an existing account.');$which=required($d,'role');need(in_array($which,ROLES,true),'Invalid responsibility.');
