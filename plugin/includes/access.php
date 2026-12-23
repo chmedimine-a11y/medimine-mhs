@@ -100,7 +100,7 @@ function read_allowed(array $r): bool {
       case 'batch': case 'reservation': case 'stock_movement': return role(['pharmacist','inventory'],$b);
       case 'order': return $r['owner']===$user || role(['pharmacist','manager'],$b);
       case 'invoice': case 'payment': case 'refund': case 'credit_note': return role(['cashier','finance'],$b) || ($r['patient_id'] && own_patient(get($r['patient_id'],'patient'),'billing')) || $r['owner']===$user;
-      case 'service': return network_owner() || (bool)led_branches(ROLES);
+      case 'service': return network_owner() || (bool)led_branches(ROLES,null);
       case 'employee': case 'leave': return ($r['owner']>0 && $r['owner']===$user) || role(['hr','owner'],$b);
       case 'payroll': return role(['hr','finance','owner'],$b);
       case 'voucher': return $r['owner']===$user || role(['finance','owner'],$b);
@@ -132,12 +132,13 @@ function public_record(array $r): array {
     }
     if($r['kind']==='document') unset($r['data']['storage_key']);
     if(in_array($r['kind'],['encounter','prescription'],true)){$professional=get_userdata($r['owner']);if($professional)$r['data']['doctor_name']=$professional->display_name;}
+    if($r['kind']==='appointment'){$professional=get_userdata($r['owner']);if($professional)$r['data']['doctor']=$professional->display_name;}
     foreach(['verified_by','reviewed_by','released_by','prepared_by','approved_by','rejected_by','cancelled_by'] as $field)if(!empty($r['data'][$field])){$professional=get_userdata((int)$r['data'][$field]);if($professional)$r['data'][$field.'_name']=$professional->display_name;}
     return $r;
 }
 function live_gaps(string $branch,string $service,bool $internet=false): array {
     if(defined('MHS_TEST_MODE') && MHS_TEST_MODE && PHP_SAPI==='cli') return [];
-    $b=get($branch,'branch');$gaps=array_merge(network_gaps(),service_gaps($b,$service,$internet));
+    $b=get($branch,'branch');$gaps=trial_branch($b)?trial_gaps($b,$internet):array_merge(network_gaps(),service_gaps($b,$service,$internet));
     if(!service_open($b,$service))array_unshift($gaps,'A central owner has not opened this service');
     return $gaps;
 }

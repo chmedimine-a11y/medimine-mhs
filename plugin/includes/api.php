@@ -14,18 +14,18 @@ function rest(callable $operation): \WP_REST_Response|\WP_Error {
 add_action('rest_api_init',function(){
     register_rest_route('mhs/v1','/health',['methods'=>'GET','permission_callback'=>'__return_true','callback'=>fn()=>['status'=>'ok','application'=>'MHS','platform'=>'WordPress','version'=>'1.0.0']]);
     register_rest_route('mhs/v1','/session',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(function(){
-        $user=wp_get_current_user();$roles=assignments();$branches=[];foreach(records('branch') as $b)if(read_allowed($b))$branches[]=$b;
-        return ['user'=>['id'=>$user->ID,'username'=>$user->user_login,'name'=>$user->display_name],'assignments'=>$roles,'branches'=>$branches,'readiness'=>launch_rows($branches),'launch_gaps'=>role(['owner','manager'])?network_gaps():[],'trial'=>trial(),
+        $user=wp_get_current_user();$roles=assignments();$branches=[];$ended=ended_trials();foreach(records('branch') as $b)if(!isset($ended[$b['id']]) && read_allowed($b))$branches[]=$b;
+        return ['user'=>['id'=>$user->ID,'username'=>$user->user_login,'name'=>$user->display_name],'assignments'=>$roles,'branches'=>$branches,'readiness'=>launch_rows($branches),'launch_gaps'=>role(['owner','manager'])?network_gaps():[],'trial'=>trial(),'ended_trials'=>network_owner()?array_map(fn($id)=>['id'=>$id,'name'=>get($id)['data']['name']],array_keys(ended_trials())):[],
             'owner'=>role(['owner']),'network_owner'=>network_owner(),'has_staff_record'=>count(records('employee',['owner'=>$user->ID],1))>0,'roles'=>array_values(array_unique(array_merge([],...array_map(fn($r)=>covered_roles($r['data']['role']),$roles)))),
             'assignable_roles'=>array_values(array_unique(array_merge([],...array_map(fn($b)=>assignable_roles($b['id']),$branches)))),'policy'=>network_owner()?get_option('mhs_policy',[]):null,'clinical_enabled'=>defined('MHS_ALLOW_CLINICAL') && MHS_ALLOW_CLINICAL,
             'workflow_approver'=>network_owner()?(($approver=get_userdata((int)get_option('mhs_workflow_approver')))?$approver->user_login:'Not nominated'):null,
             'mfa_required'=>mfa_required(),'download_nonce'=>wp_create_nonce('mhs_download'),'logout_url'=>wp_logout_url(home_url('/'))];
     })]);
     register_rest_route('mhs/v1','/overview',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
-        $result=overview((string)($request->get_param('period')?:'month'));atomic(fn()=>event('overview.viewed',null,['period'=>$result['period']]));return $result;
+        $result=overview((string)($request->get_param('period')?:'month'),(bool)$request->get_param('trial'));atomic(fn()=>event('overview.viewed',null,['period'=>$result['period']]));return $result;
     })]);
     register_rest_route('mhs/v1','/accounts',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(function()use($request){
-        $result=accounts((string)($request->get_param('period')?:'month'));atomic(fn()=>event('accounts.viewed',null,['period'=>$result['period']]));return $result;
+        $result=accounts((string)($request->get_param('period')?:'month'),(bool)$request->get_param('trial'));atomic(fn()=>event('accounts.viewed',null,['period'=>$result['period']]));return $result;
     })]);
     register_rest_route('mhs/v1','/attendance',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn($request)=>rest(fn()=>attendance_sheet(sanitize_text_field((string)$request->get_param('branch_id')),(string)$request->get_param('date')))]);
     register_rest_route('mhs/v1','/my-work',['methods'=>'GET','permission_callback'=>__NAMESPACE__.'\\rest_permission','callback'=>fn()=>rest(fn()=>my_work())]);
@@ -40,8 +40,9 @@ add_action('rest_api_init',function(){
         $kind=(string)$request['kind'];need(in_array($kind,RECORD_KINDS,true),'Unknown record type.',404);$where=[];
         foreach(['patient_id','branch_id'] as $field)if($request->get_param($field))$where[$field]=sanitize_text_field($request->get_param($field));
         $result=[];$search=mb_strtolower(mb_substr((string)$request->get_param('search'),0,100));
+        $ended=ended_trials();
         foreach(records($kind,$where,5000) as $r) {
-            if(!read_allowed($r))continue;
+            if(isset($ended[$kind==='branch'?$r['id']:$r['branch_id']]) || !read_allowed($r))continue;
             if($kind==='prescription' && $r['state']==='draft' && $r['owner']!==get_current_user_id())continue;
             if($kind==='encounter' && $r['state']==='draft' && $r['owner']!==get_current_user_id())continue;
             // Search only what this person may see, so a search can never reveal a hidden field.

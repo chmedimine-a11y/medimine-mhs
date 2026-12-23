@@ -53,7 +53,7 @@ function service_action(string $action,array $d): array {
 }
 /** The price list as staff of the given branches see it. */
 function price_list(): array {
-    $branches=led_branches(ROLES);need($branches || network_owner(),'The price list is for staff.',403);$rows=[];
+    $branches=led_branches(ROLES,null);need($branches || network_owner(),'The price list is for staff.',403);$rows=[];
     foreach(services() as $r) {
         $prices=[];foreach($branches as $b)$prices[$b['id']]=service_price($r,$b['id']);
         $rows[]=['id'=>$r['id'],'name'=>$r['data']['name'],'category'=>$r['data']['category'],'price'=>$r['data']['price'],'state'=>$r['state'],'prices'=>$prices];
