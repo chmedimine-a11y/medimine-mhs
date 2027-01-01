@@ -215,28 +215,29 @@ namespace Medimine.Mhs
                 Program.OpenOutside(address.AbsoluteUri);
         }
 
-        void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
+        async void OnNavigationCompleted(object sender, CoreWebView2NavigationCompletedEventArgs e)
         {
-            switch (e.WebErrorStatus)
+            // Cancelled means a newer page is loading or a link was sent outside.
+            if (e.WebErrorStatus == CoreWebView2WebErrorStatus.OperationCanceled) return;
+            if (!e.IsSuccess && e.HttpStatusCode == 0 && !IsCertificateError(e.WebErrorStatus))
             {
-                case CoreWebView2WebErrorStatus.CannotConnect:
-                case CoreWebView2WebErrorStatus.ConnectionReset:
-                case CoreWebView2WebErrorStatus.Disconnected:
-                case CoreWebView2WebErrorStatus.HostNameNotResolved:
-                case CoreWebView2WebErrorStatus.ServerUnreachable:
-                case CoreWebView2WebErrorStatus.Timeout:
-                    ShowNotice("MHS can't be reached",
-                        "Check this computer's internet connection, then try again.", "Try again", Refetch);
-                    break;
-                // Cancelled means a newer page is loading, a download began, or a link was sent outside.
-                case CoreWebView2WebErrorStatus.OperationCanceled:
-                case CoreWebView2WebErrorStatus.ConnectionAborted:
-                    break;
-                default:
-                    ShowPage();
-                    break;
+                // A download also ends this way, but it leaves the page in place. Only a real failure
+                // replaces the page with the browser's own error page.
+                var protocol = await web.CoreWebView2.ExecuteScriptAsync("location.protocol");
+                if (protocol != "\"chrome-error:\"") return;
+                ShowNotice("MHS can't be reached",
+                    "Check this computer's internet connection, then try again.", "Try again", Refetch);
+                return;
             }
+            ShowPage();
         }
+
+        static bool IsCertificateError(CoreWebView2WebErrorStatus status) =>
+            status == CoreWebView2WebErrorStatus.CertificateCommonNameIsIncorrect
+            || status == CoreWebView2WebErrorStatus.CertificateExpired
+            || status == CoreWebView2WebErrorStatus.CertificateIsInvalid
+            || status == CoreWebView2WebErrorStatus.CertificateRevoked
+            || status == CoreWebView2WebErrorStatus.ClientCertificateContainsErrors;
 
         void OnProcessFailed(object sender, CoreWebView2ProcessFailedEventArgs e)
         {
