@@ -61,9 +61,12 @@ const at = where => until('page ' + where, async () => await evaluate('location.
 const click = async id => {
   await sleep(500);
   const p = await until('place of ' + id, () => evaluate(`(()=>{const r=document.getElementById('${id}').getBoundingClientRect();
-    return{x:screenX+r.x+r.width/2,y:screenY+(outerHeight-innerHeight)+r.y+r.height/2}})()`));
-  events('set frontmost to true');
-  run('osascript', '-l', 'JavaScript', path.join(import.meta.dirname, 'mouse.js'), p.x, p.y);
+    return{x:r.x+r.width/2,y:r.y+r.height/2}})()`));
+  const [left, top] = events(`set frontmost to true
+    repeat with part in (entire contents of window 1)
+      if role of part is "AXWebArea" then return position of part
+    end repeat`).split(',').map(Number);
+  run('osascript', '-l', 'JavaScript', path.join(import.meta.dirname, 'mouse.js'), left + p.x, top + p.y);
 };
 const open = (...args) => run('open', '-a', app, ...args);
 const close = async () => { press('Medimine MHS', 'Quit Medimine MHS'); await until('app closes', () => running() === 0); };

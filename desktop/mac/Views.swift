@@ -58,12 +58,14 @@ final class SavedBar: NSStackView {
         super.init(frame: .zero)
         orientation = .horizontal
         spacing = 8
+        distribution = .fill
         edgeInsets = NSEdgeInsets(top: 8, left: 16, bottom: 8, right: 16)
         label.lineBreakMode = .byTruncatingMiddle
+        label.setContentHuggingPriority(.init(1), for: .horizontal)
         label.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        addView(label, in: .leading)
+        addArrangedSubview(label)
         for (name, action) in [("Open", #selector(openFile)), ("Show in Finder", #selector(reveal)), ("Close", #selector(dismiss))] {
-            addView(NSButton(title: name, target: self, action: action), in: .trailing)
+            addArrangedSubview(NSButton(title: name, target: self, action: action))
         }
         setHuggingPriority(.required, for: .vertical)
         isHidden = true
