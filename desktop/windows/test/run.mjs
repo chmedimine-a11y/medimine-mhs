@@ -1,4 +1,5 @@
 // Runs on Windows: installs the setup file, drives the app against a small local site, then opens the live one.
+// Changes a machine policy, so run it only on a throwaway computer such as a CI runner.
 // Usage: node run.mjs <setup.exe> <folder for screenshots>
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, readdirSync } from 'node:fs';
@@ -30,9 +31,10 @@ async function until(what, check, ms = 30000) {
   }
 }
 
-// Lets this script see inside the page. Only set for the test.
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333 --remote-allow-origins=*' };
-const open = () => spawn(exe, { env, detached: true, stdio: 'ignore' }).unref();
+// Lets this script see inside the page. A machine policy, because an elevated app ignores the environment variable.
+execFileSync('reg', ['add', 'HKLM\\SOFTWARE\\Policies\\Microsoft\\Edge\\WebView2\\AdditionalBrowserArguments', '/v', 'MedimineMHS.exe',
+  '/d', '--remote-debugging-port=9333 --remote-allow-origins=*', '/f']);
+const open = () => spawn(exe, { detached: true, stdio: 'ignore' }).unref();
 const running = () => (execFileSync('tasklist', ['/FI', 'IMAGENAME eq MedimineMHS.exe', '/NH'], { encoding: 'utf8' })
   .match(/MedimineMHS/g) ?? []).length;
 const close = async () => {
