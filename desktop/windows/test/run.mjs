@@ -18,6 +18,11 @@ const here = import.meta.dirname;
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const ps = (script, ...args) => spawnSync('powershell',
   ['-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', path.join(here, script), ...args], { encoding: 'utf8' });
+const press = name => until('button ' + name, () => {
+  const r = ps('press.ps1', name);
+  if (r.status !== 0) throw new Error(r.stdout + r.stderr);
+  return true;
+}, 15000);
 const shot = name => ps('shot.ps1', path.join(shots, name + '.png'));
 const step = text => console.log('ok  ' + text);
 
@@ -83,9 +88,9 @@ let server = site();
 open();
 await at('/'); step('opens the site');
 await click('#next'); await at('/next'); step('links inside the site work');
-assert.equal(ps('press.ps1', 'Back').status, 0); await at('/'); step('Back button works');
+await press('Back'); await at('/'); step('Back button works');
 await click('#pop'); await at('/popup'); step('new-window links stay in the app');
-assert.equal(ps('press.ps1', 'Home').status, 0); await at('/'); step('Home button works');
+await press('Home'); await at('/'); step('Home button works');
 
 await click('#file');
 await until('download', () => readdirSync(downloads).includes('mhs-test-receipt.pdf'));
@@ -101,11 +106,11 @@ open(); await sleep(3000);
 assert.equal(running(), 1); step('opening it twice keeps one window');
 
 server.closeAllConnections(); await new Promise(r => server.close(r));
-assert.equal(ps('press.ps1', 'Refresh').status, 0);
+await press('Refresh');
 await until('no-connection screen', () => ps('press.ps1', 'Try again', '-Find').status === 0);
 await sleep(500); shot('no-connection');
 server = site(); await sleep(300);
-assert.equal(ps('press.ps1', 'Try again').status, 0);
+await press('Try again');
 await until('recovers', () => ps('press.ps1', 'Try again', '-Find').status !== 0);
 await at('/'); step('no-connection screen appears, and Try again recovers');
 
