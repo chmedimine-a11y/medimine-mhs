@@ -17,9 +17,10 @@ const run = (command, ...args) => execFileSync(command, args, { encoding: 'utf8'
 const shot = name => spawnSync('screencapture', ['-x', path.join(shots, name + '.png')]);
 const step = text => console.log('ok  ' + text);
 const events = script => run('osascript', '-e', `tell application "System Events" to tell process "Medimine MHS"\n${script}\nend tell`).trim();
+const js = (script, ...args) => run('osascript', '-l', 'JavaScript', path.join(import.meta.dirname, script), ...args);
 const press = (menu, item) => events(`set frontmost to true\nclick menu item "${item}" of menu "${menu}" of menu bar 1`);
 const enabled = (menu, item) => events(`enabled of menu item "${item}" of menu "${menu}" of menu bar 1`) === 'true';
-const onScreen = text => events('entire contents of window 1').includes(text);
+const onScreen = text => js('texts.js').includes(text);
 const running = () => spawnSync('pgrep', ['-x', 'MedimineMHS'], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean).length;
 
 async function until(what, check, ms = 30000) {
@@ -50,7 +51,7 @@ const site = () => http.createServer(async (q, r) => {
   r.end(`<title>Local</title><h1>${q.url}</h1><p><a id=next href=/next>next</a><p><a id=pop target=_blank href=/popup>popup</a>
     <p><a id=out href=http://127.0.0.1:${OTHER}/outside>out</a><p><a id=file href=/file>file</a>
     <p><button id=sure onclick="window.answer=confirm('Delete this?')">sure</button><p><input id=pick type=file>
-    <script>setInterval(async()=>{const e=await(await fetch('/ask')).text();
+    <script>addEventListener('mousemove',e=>window.seen={x:e.clientX,y:e.clientY});setInterval(async()=>{const e=await(await fetch('/ask')).text();
       if(e&&e!==window.last){window.last=e;const v=eval(e);await fetch('/answer',{method:'POST',body:JSON.stringify(v??null)});window.last=''}},150)</script>`);
 }).listen(PORT, '127.0.0.1');
 const evaluate = expression => new Promise((done, bad) => {
@@ -62,11 +63,11 @@ const click = async id => {
   await sleep(500);
   const p = await until('place of ' + id, () => evaluate(`(()=>{const r=document.getElementById('${id}').getBoundingClientRect();
     return{x:r.x+r.width/2,y:r.y+r.height/2}})()`));
-  const [left, top] = events(`set frontmost to true
-    repeat with part in (entire contents of window 1)
-      if role of part is "AXWebArea" then return position of part
-    end repeat`).split(',').map(Number);
-  run('osascript', '-l', 'JavaScript', path.join(import.meta.dirname, 'mouse.js'), left + p.x, top + p.y);
+  // Where the page sits on the screen: move the mouse and ask the page where it saw it.
+  events('set frontmost to true');
+  const [x, y] = [400, 400];
+  const seen = await until('mouse over the page', () => { js('mouse.js', x, y); js('mouse.js', x + 1, y); return evaluate('window.seen'); });
+  js('mouse.js', x + 1 - seen.x + p.x, y - seen.y + p.y, 'click');
 };
 const open = (...args) => run('open', '-a', app, ...args);
 const close = async () => { press('Medimine MHS', 'Quit Medimine MHS'); await until('app closes', () => running() === 0); };
