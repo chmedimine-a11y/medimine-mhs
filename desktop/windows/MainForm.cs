@@ -1,6 +1,7 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Threading.Tasks;
 using System.Windows.Forms;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
@@ -27,6 +28,7 @@ namespace Medimine.Mhs
         readonly Button noticeButton = new Button();
         Action noticeAction;
         string lastAddress;
+        bool retried;
         FormWindowState shownState = FormWindowState.Maximized;
 
         public MainForm(Uri site)
@@ -223,14 +225,28 @@ namespace Medimine.Mhs
             {
                 // A download also ends this way, but it leaves the page in place. Only a real failure
                 // replaces the page with the browser's own error page.
-                var protocol = await web.CoreWebView2.ExecuteScriptAsync("location.protocol");
-                if (protocol != "\"chrome-error:\"") return;
+                var failed = lastAddress;
+                if (!await IsErrorPage() || IsDisposed) return;
+                if (!retried)
+                {
+                    // One quiet retry: covers a short drop, and reopening the app right after closing it.
+                    retried = true;
+                    await Task.Delay(1500);
+                    if (!IsDisposed && lastAddress == failed) Go(failed);
+                    return;
+                }
                 ShowNotice("MHS can't be reached",
-                    "Check this computer's internet connection, then try again.\n\nDetail for support: " + e.WebErrorStatus,
-                    "Try again", Refetch);
+                    "Check this computer's internet connection, then try again.", "Try again", Refetch);
                 return;
             }
+            retried = false;
             ShowPage();
+        }
+
+        async Task<bool> IsErrorPage()
+        {
+            try { return await web.CoreWebView2.ExecuteScriptAsync("location.protocol") == "\"chrome-error:\""; }
+            catch (Exception) { return true; }   // the browser part is gone, so there is no page either
         }
 
         static bool IsCertificateError(CoreWebView2WebErrorStatus status) =>

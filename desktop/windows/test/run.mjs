@@ -131,6 +131,11 @@ open();
 await until('live MHS', async () => (await page()).url.startsWith('https://mhs.medimine.com.bd/')
   && await evaluate('document.readyState==="complete" && !!document.querySelector("input[type=password]")'));
 await sleep(1500); shot('live-mhs'); step('live MHS opens with its sign-in form');
+spawnSync('taskkill', ['/IM', 'MedimineMHS.exe']);
+await until('app closes', () => running() === 0);
+open();
+await until('quick reopen', () => ps('press.ps1', 'Forgot password?', '-Find').status === 0);
+step('opens again right after closing');
 await close();
 
 execFileSync(path.join(dir, 'Uninstall.exe'), ['/S']);
