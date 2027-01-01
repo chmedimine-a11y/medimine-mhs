@@ -58,6 +58,9 @@ async function cdp(calls) {
 }
 const evaluate = expression => cdp(async send => (await send('Runtime.evaluate', { expression, returnByValue: true })).result.value);
 const click = selector => cdp(async send => {   // a real mouse click, so the app sees a person's action
+  await until('page ready', async () => (await send('Runtime.evaluate',
+    { expression: 'document.readyState', returnByValue: true })).result.value === 'complete');
+  await sleep(700);   // the browser ignores clicks until a new page has been painted
   const at = (await send('Runtime.evaluate', { returnByValue: true,
     expression: `(()=>{const r=document.querySelector('${selector}').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2}})()` })).result.value;
   for (const type of ['mousePressed', 'mouseReleased'])
