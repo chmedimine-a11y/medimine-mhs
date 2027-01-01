@@ -1,0 +1,33 @@
+name: Mac app
+on:
+  push:
+    paths: ['desktop/mac/**', '.github/workflows/mac-app.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: desktop/mac/build.sh
+      - uses: actions/upload-artifact@v4
+        with: { name: mac-app, path: desktop/mac/build/Medimine-MHS-*.dmg }
+  test:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix: { os: [macos-26, macos-15-intel] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/download-artifact@v4
+        with: { name: mac-app, path: setup }
+      - run: node desktop/mac/test/run.mjs setup/*.dmg shots
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: { name: 'mac-screenshots-${{ matrix.os }}', path: shots }
