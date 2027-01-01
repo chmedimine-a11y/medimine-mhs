@@ -15,8 +15,13 @@ namespace Medimine.Mhs
 
         readonly Uri site;
         readonly WebView2 web = new WebView2 { Dock = DockStyle.Fill, Visible = false };
-        readonly ToolStrip bar = new ToolStrip();
-        readonly ToolStripButton back, print;
+        readonly FlowLayoutPanel bar = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
+            BackColor = Color.White, ForeColor = Ink, Padding = new Padding(6, 3, 6, 3),
+        };
+        readonly ToolTip tips = new ToolTip();
+        readonly Button back, print;
         readonly Panel notice = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
         readonly Label noticeTitle = new Label(), noticeText = new Label();
         readonly Button noticeButton = new Button();
@@ -38,15 +43,9 @@ namespace Medimine.Mhs
             StartPosition = FormStartPosition.CenterScreen;
             WindowState = FormWindowState.Maximized;
 
-            bar.GripStyle = ToolStripGripStyle.Hidden;
-            bar.RenderMode = ToolStripRenderMode.System;
-            bar.BackColor = Color.White;
-            bar.ForeColor = Ink;
-            bar.Padding = new Padding(8, 3, 8, 3);
-            bar.TabStop = true;
             back = AddButton("Back", "Alt+Left", () => web.CoreWebView2?.GoBack());
             back.Enabled = false;
-            AddButton("Home", "Alt+Home", () => Go(site.AbsoluteUri));
+            AddButton("Home", null, () => Go(site.AbsoluteUri));
             AddButton("Refresh", "F5", Refetch);
             print = AddButton("Print", "Ctrl+P", () => web.CoreWebView2?.ShowPrintUI(CoreWebView2PrintDialogKind.Browser));
             print.Enabled = false;
@@ -58,17 +57,27 @@ namespace Medimine.Mhs
             ShowNotice("Opening Medimine MHS…", "", null, null);
         }
 
-        ToolStripButton AddButton(string text, string shortcut, Action action)
+        Button AddButton(string text, string shortcut, Action action)
         {
-            var button = new ToolStripButton(text)
+            var button = new Button
             {
-                DisplayStyle = ToolStripItemDisplayStyle.Text,
-                ToolTipText = text + " (" + shortcut + ")",
-                Padding = new Padding(8, 4, 8, 4),
+                Text = text, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                FlatStyle = FlatStyle.Flat, Padding = new Padding(6, 2, 6, 2), Margin = new Padding(0, 0, 4, 0),
             };
+            button.FlatAppearance.BorderSize = 0;
+            button.FlatAppearance.MouseOverBackColor = Color.FromArgb(0xed, 0xf4, 0xf5);
+            button.FlatAppearance.MouseDownBackColor = Color.FromArgb(0xdc, 0xe7, 0xe9);
+            if (shortcut != null) tips.SetToolTip(button, shortcut);
             button.Click += (_, __) => action();
-            bar.Items.Add(button);
+            bar.Controls.Add(button);
             return button;
+        }
+
+        protected override bool ProcessCmdKey(ref Message message, Keys keys)
+        {
+            // The page handles F5 itself; the no-internet screen has no page to do so.
+            if (keys == Keys.F5 && notice.Visible) { Refetch(); return true; }
+            return base.ProcessCmdKey(ref message, keys);
         }
 
         void BuildNotice()
