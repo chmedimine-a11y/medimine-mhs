@@ -2,6 +2,7 @@ using System;
 using System.Configuration;
 using System.Diagnostics;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Windows.Forms;
 
@@ -13,12 +14,21 @@ namespace Medimine.Mhs
         public static readonly string DataFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName);
 
+        // Lets the window that is already open come to the front.
+        [DllImport("user32.dll")]
+        static extern bool AllowSetForegroundWindow(int processId);
+
         [STAThread]
         static void Main()
         {
             using var mutex = new Mutex(true, @"Local\MedimineMHS", out var first);
             using var wake = new EventWaitHandle(false, EventResetMode.AutoReset, @"Local\MedimineMHS.Show");
-            if (!first) { wake.Set(); return; }   // already open: bring that window forward
+            if (!first)   // already open: bring that window forward
+            {
+                AllowSetForegroundWindow(-1);
+                wake.Set();
+                return;
+            }
 
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);

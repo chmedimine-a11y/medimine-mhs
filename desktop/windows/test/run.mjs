@@ -101,6 +101,7 @@ step('PDF downloads to Downloads and the page stays'); shot('download');
 await click('#out');
 await until('outside link', () => outsideVisits > 0);
 assert.equal(await evaluate('location.host'), `127.0.0.1:${PORT}`); step('outside links open in the normal browser');
+spawnSync('taskkill', ['/F', '/IM', 'msedge.exe']);   // its welcome screen covers the app
 
 open(); await sleep(3000);
 assert.equal(running(), 1); step('opening it twice keeps one window');
