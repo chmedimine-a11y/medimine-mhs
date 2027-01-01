@@ -45,6 +45,8 @@ const running = () => (execFileSync('tasklist', ['/FI', 'IMAGENAME eq MedimineMH
 const close = async () => {
   spawnSync('taskkill', ['/IM', 'MedimineMHS.exe']);
   await until('app closes', () => running() === 0);
+  await until('its browser part closes', () => !execFileSync('tasklist',
+    ['/FI', 'IMAGENAME eq msedgewebview2.exe', '/NH'], { encoding: 'utf8' }).includes('msedgewebview2'));
 };
 const page = async () => (await (await fetch('http://127.0.0.1:9333/json/list')).json()).find(t => t.type === 'page');
 
@@ -123,6 +125,8 @@ assert.notEqual(locked.status, 0); step('setup refuses to overwrite the app whil
 await close();
 
 writeFileSync(config, original);
+const direct = spawnSync('curl', ['-sS', '-m', '15', '-o', 'NUL', '-w', '%{http_code}', 'https://mhs.medimine.com.bd/'], { encoding: 'utf8' });
+console.log('    live site, asked directly from this computer:', direct.stdout, direct.stderr);
 open();
 await until('live MHS', async () => (await page()).url.startsWith('https://mhs.medimine.com.bd/')
   && await evaluate('document.readyState==="complete" && !!document.querySelector("input[type=password]")'));

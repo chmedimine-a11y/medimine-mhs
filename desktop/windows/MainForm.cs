@@ -226,7 +226,8 @@ namespace Medimine.Mhs
                 var protocol = await web.CoreWebView2.ExecuteScriptAsync("location.protocol");
                 if (protocol != "\"chrome-error:\"") return;
                 ShowNotice("MHS can't be reached",
-                    "Check this computer's internet connection, then try again.", "Try again", Refetch);
+                    "Check this computer's internet connection, then try again.\n\nDetail for support: " + e.WebErrorStatus,
+                    "Try again", Refetch);
                 return;
             }
             ShowPage();
