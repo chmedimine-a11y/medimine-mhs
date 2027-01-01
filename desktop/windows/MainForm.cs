@@ -31,7 +31,7 @@ namespace Medimine.Mhs
             AutoScaleDimensions = new SizeF(96, 96);
             AutoScaleMode = AutoScaleMode.Dpi;
             Text = Program.AppName;
-            Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
+            using (var icon = typeof(MainForm).Assembly.GetManifestResourceStream("app.ico")) Icon = new Icon(icon);
             Font = new Font("Segoe UI", 9.75f);
             ClientSize = new Size(1200, 760);
             MinimumSize = new Size(480, 400);

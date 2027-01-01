@@ -21,16 +21,17 @@ const shot = name => ps('shot.ps1', path.join(shots, name + '.png'));
 const step = text => console.log('ok  ' + text);
 
 async function until(what, check, ms = 30000) {
-  const end = Date.now() + ms;
+  const end = Date.now() + ms; let last;
   for (;;) {
-    let value; try { value = await check(); } catch { /* not ready yet */ }
+    let value; try { value = await check(); } catch (e) { last = e; /* maybe not ready yet */ }
     if (value) return value;
-    if (Date.now() > end) { shot('failed'); throw new Error('Timed out: ' + what); }
+    if (Date.now() > end) { shot('failed'); throw new Error('Timed out: ' + what, { cause: last }); }
     await sleep(300);
   }
 }
 
-const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333' };
+// Lets this script see inside the page. Only set for the test.
+const env = { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: '--remote-debugging-port=9333 --remote-allow-origins=*' };
 const open = () => spawn(exe, { env, detached: true, stdio: 'ignore' }).unref();
 const running = () => (execFileSync('tasklist', ['/FI', 'IMAGENAME eq MedimineMHS.exe', '/NH'], { encoding: 'utf8' })
   .match(/MedimineMHS/g) ?? []).length;
