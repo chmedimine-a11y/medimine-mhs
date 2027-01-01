@@ -106,7 +106,10 @@ events('key code 53'); await until('file chooser closes', () => events('exists s
 step('choosing a file to upload opens the file chooser');
 press('File', 'Print…');
 await until('print window', () => events('exists sheet 1 of window 1') === 'true'); await sleep(2500); shot('print');
-events('key code 53'); await until('print window closes', () => events('exists sheet 1 of window 1') === 'false');
+// Newer macOS also asks, over the print window, whether the app may look for network printers.
+console.log('    network printer question:', spawnSync('osascript', ['-l', 'JavaScript', path.join(import.meta.dirname, 'button.js'),
+  'UserNotificationCenter', 'Allow'], { encoding: 'utf8' }).status === 0 ? 'answered' : 'not asked');
+js('button.js', 'Medimine MHS', 'Cancel'); await until('print window closes', () => events('exists sheet 1 of window 1') === 'false');
 step('Print opens the print window');
 
 await click('out');

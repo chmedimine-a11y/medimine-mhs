@@ -16,6 +16,8 @@
   <key>LSApplicationCategoryType</key><string>public.app-category.medical</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSDownloadsFolderUsageDescription</key><string>Saves the receipts and documents you download from MHS.</string>
+  <!-- macOS asks this the first time the print window looks for network printers. -->
+  <key>NSLocalNetworkUsageDescription</key><string>Finds printers on your network so you can print from MHS.</string>
   <key>SiteUrl</key><string>https://mhs.medimine.com.bd/</string>
   <!-- Plain http only for a test site on this same computer. -->
   <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
