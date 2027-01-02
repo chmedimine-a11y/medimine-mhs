@@ -33,6 +33,14 @@ function issue_activation_code(int $user): string {
     $code=secrets_token();update_user_meta($user,'mhs_activation_hash',hash('sha256',$code));update_user_meta($user,'mhs_activation_expires',time()+86400);
     return $code;
 }
+/** A new account with an unknown random password. The person sets their own with a one-time code. */
+function create_member_account(string $username,string $email,string $name): int {
+    $email=sanitize_email($email);
+    need(is_email($email)!==false && !username_exists($username) && !email_exists($email),'Username or email is invalid or already assigned.');
+    $user=wp_insert_user(['user_login'=>$username,'user_email'=>$email,'display_name'=>$name,'user_pass'=>wp_generate_password(64,true,true),'role'=>'mhs_member']);
+    need(!is_wp_error($user),'Account could not be created.');
+    return (int)$user;
+}
 function dispatch(string $action,array $d): array {
     switch($action) {
       case 'branch.save':
@@ -55,10 +63,8 @@ function dispatch(string $action,array $d): array {
             'coverage'=>plain($d['coverage']??''),'valid_until'=>sanitize_text_field($d['valid_until']??''),'internet_authorization'=>plain($d['internet_authorization']??''),'reviewed_by'=>get_current_user_id()];
         return write('branch',$data,[],$b);
       case 'staff.create':
-        $b=required($d,'branch_id');require_role(['owner','manager'],$b);need(!trial_branch_id($b),'Create the account in the real branch, then give it a responsibility in the trial.');$username=required($d,'username',60);$email=sanitize_email(required($d,'email',200));
-        need(is_email($email)!==false && !username_exists($username) && !email_exists($email),'Username or email is invalid or already assigned.');
-        $user=wp_insert_user(['user_login'=>$username,'user_email'=>$email,'display_name'=>required($d,'display_name',160),'user_pass'=>wp_generate_password(64,true,true),'role'=>'mhs_member']);
-        need(!is_wp_error($user),'Account could not be created.');
+        $b=required($d,'branch_id');require_role(['owner','manager'],$b);need(!trial_branch_id($b),'Create the account in the real branch, then give it a responsibility in the trial.');$username=required($d,'username',60);
+        $user=create_member_account($username,required($d,'email',200),required($d,'display_name',160));
         // Enrollment is issued by an explicit separate action and is never emailed automatically.
         update_user_meta($user,'mhs_created_branch',$b);
         $code=issue_activation_code($user);
@@ -84,12 +90,18 @@ function dispatch(string $action,array $d): array {
         }
         $state=!empty($d['active'])?'active':'revoked';
         return follow_in_trial(write('assignment',['role'=>$which,'reason'=>required($d,'reason'),'expires_at'=>!empty($d['expires_at'])?timestamp($d['expires_at']):''],['branch_id'=>$b,'owner'=>$user,'state'=>$state,'unique_ref'=>'role:'.$user.':'.$b.':'.$which],$old));
+      case 'owner.create':
+        require_network_owner();need(count(network_owner_ids())<MAX_NETWORK_OWNERS,'There are already '.MAX_NETWORK_OWNERS.' owners. Remove one before adding another.',409);
+        $username=required($d,'username',60);$account=create_member_account($username,required($d,'email',200),required($d,'display_name',160));
+        write('assignment',['role'=>NETWORK_OWNER,'reason'=>required($d,'reason'),'expires_at'=>''],['branch_id'=>'','owner'=>$account,'state'=>'active','unique_ref'=>'role:'.$account.'::'.NETWORK_OWNER]);
+        return ['id'=>$account,'username'=>$username,'state'=>'enrollment_pending','activation_code'=>issue_activation_code($account)];
       case 'network_owner.save':
         require_network_owner();$user=(int)($d['user_id']??0);need((bool)get_userdata($user),'Select an existing account.');
         // Nobody can remove their own central access, so at least one central owner always remains.
         need($user!==get_current_user_id(),'Another central owner must change your central access.',403);
         $old=null;foreach(records('assignment',['owner'=>$user],1000) as $r)if($r['data']['role']===NETWORK_OWNER)$old=$r;
         need($old || !empty($d['active']),'This account is not a central owner.');
+        if(!empty($d['active']))need(count(array_diff(network_owner_ids(),[$user]))<MAX_NETWORK_OWNERS,'There are already '.MAX_NETWORK_OWNERS.' owners. Remove one before adding another.',409);
         return write('assignment',['role'=>NETWORK_OWNER,'reason'=>required($d,'reason'),'expires_at'=>''],['branch_id'=>'','owner'=>$user,'state'=>!empty($d['active'])?'active':'revoked','unique_ref'=>'role:'.$user.'::'.NETWORK_OWNER],$old);
       case 'credential.save':
         $b=required($d,'branch_id');require_role(['owner'],$b);need(!trial_branch_id($b),'Verify the credential in the real branch. It then counts in the trial too.');$user=(int)$d['user_id'];

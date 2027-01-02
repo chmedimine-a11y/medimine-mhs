@@ -13,6 +13,7 @@ require_once __DIR__.'/includes/access.php';
 require_once __DIR__.'/includes/branding.php';
 require_once __DIR__.'/includes/security.php';
 require_once __DIR__.'/includes/enrollment.php';
+require_once __DIR__.'/includes/partner.php';
 require_once __DIR__.'/includes/workflows.php';
 require_once __DIR__.'/includes/documents.php';
 require_once __DIR__.'/includes/overview.php';
