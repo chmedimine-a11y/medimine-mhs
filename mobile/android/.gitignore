@@ -1,0 +1,9 @@
+.gradle/
+build/
+local.properties
+# The signing key must never be committed.
+keystore.properties
+*.jks
+*.keystore
+*.apk
+*.aab
