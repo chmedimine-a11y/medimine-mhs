@@ -16,6 +16,14 @@ const step = text => console.log('ok  ' + text);
 const shot = name => writeFileSync(path.join(shots, name + '.png'),
   execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }));
 
+// The emulator's own home screen can stall at start-up, and its "isn't responding" box would cover the app.
+function closeOtherErrors() {
+  const stalled = sh('dumpsys window').match(/mCurrentFocus=.*Application Not Responding: ([\w.]+)/)?.[1];
+  if (!stalled || stalled.startsWith(REAL)) return;
+  const at = screen().match(/text="Wait"[^>]*?bounds="\[(\d+),(\d+)\]/);
+  if (at) sh(`input tap ${+at[1] + 20} ${+at[2] + 20}`);
+}
+
 async function until(what, check, ms = 30000) {
   const end = Date.now() + ms; let last;
   for (;;) {
@@ -26,6 +34,7 @@ async function until(what, check, ms = 30000) {
       console.log(front(), sh('dumpsys window').match(/mCurrentFocus=.*/)?.[0], '\n', screen());
       throw new Error('Timed out: ' + what, { cause: last });
     }
+    closeOtherErrors();
     await sleep(400);
   }
 }
@@ -106,8 +115,6 @@ let server;
 const serve = () => new Promise(ok => { server = http.createServer(handler).listen(8000, '0.0.0.0', ok); });
 const unplug = () => { server.closeAllConnections(); return new Promise(ok => server.close(ok)); };
 
-// The emulator's own home screen can stall at start-up, and its "isn't responding" box would cover the app.
-sh('settings put global hide_error_dialogs 1');
 await serve();
 adb('install', '-r', debugApk);
 await start(TEST);
