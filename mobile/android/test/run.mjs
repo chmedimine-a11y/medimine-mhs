@@ -170,10 +170,21 @@ await until('choice', () => screen().includes('Take a photo'));
 shot('choose-file');
 await tap('Take a photo');
 await until('camera', () => !sh('dumpsys window').match(/mCurrentFocus=.*/)?.[0].includes(TEST));
+const camera = sh('dumpsys window').match(/mCurrentFocus=Window\{\S+ \S+ ([\w.]+)\//)?.[1];
+console.log('camera app: ' + camera);
+await until('shutter', async () => {
+  const ui = screen();
+  // The camera app's own first-start questions.
+  for (const word of ['Deny', 'Don’t allow', 'NEXT', 'Next']) if (ui.includes(`text="${word}"`)) { await tap(word); return false; }
+  return /content-desc="Shutter[^"]*"/i.test(ui);
+});
 await sleep(1500); shot('camera');
-// Closing the camera without a photo must leave the upload button working.
-for (let i = 0; i < 4 && !front().includes(TEST + '/'); i++) { back(); await sleep(1500); }
-await inFront('app after the camera', TEST);
+await tap('Shutter[^"]*');
+await tap('(?:Done|OK)[^"]*');
+await pageShows('sent photo-');
+assert.equal(uploaded.subarray(0, 2).toString('hex'), 'ffd8');
+step('uploads a photo taken with the camera');
+
 await tap('Add report[^"]*');
 await tap('Choose a file');
 await until('file in the picker', async () => {
@@ -184,7 +195,7 @@ await until('file in the picker', async () => {
 });
 shot('files');
 await tap('MHS-receipt-1.pdf');
-await pageShows('sent');
+await pageShows('sent MHS-receipt-1.pdf');
 assert.ok(uploaded.equals(pdf));
 step('uploads a file picked on the phone');
 

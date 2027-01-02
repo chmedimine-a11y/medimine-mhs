@@ -47,6 +47,7 @@ jobs:
           cores: 4
           ram-size: 4096M
           disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated
           script: mobile/android/test/ci.sh
       - if: always()
         uses: actions/upload-artifact@v4
