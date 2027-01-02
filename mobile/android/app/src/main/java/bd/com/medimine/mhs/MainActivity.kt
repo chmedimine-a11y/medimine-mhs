@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
@@ -58,6 +60,8 @@ class MainActivity : ComponentActivity() {
     private lateinit var noticeText: TextView
     private lateinit var print: ImageButton
     private var lastAddress = site.toString()
+    private var offline = false
+    private var retried = false
     private var chosenFiles: ValueCallback<Array<Uri>>? = null
     private var photo: Uri? = null
 
@@ -71,6 +75,11 @@ class MainActivity : ComponentActivity() {
         chosenFiles = null
     }
 
+    /** When the phone is back online, a page that could not be reached opens by itself. */
+    private val network = object : ConnectivityManager.NetworkCallback() {
+        override fun onAvailable(network: Network) = runOnUiThread { if (offline && !isDestroyed) refetch() }
+    }
+
     override fun onCreate(state: Bundle?) {
         super.onCreate(null) // Pages reload from the site, so there is no view state worth restoring.
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
@@ -81,12 +90,18 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goBack()
         })
+        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         web.loadUrl(lastAddress)
     }
 
     override fun onStop() { CookieManager.getInstance().flush(); super.onStop() }
 
-    override fun onDestroy() { web.destroy(); downloads.stop(); super.onDestroy() }
+    override fun onDestroy() {
+        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
+        web.destroy()
+        downloads.stop()
+        super.onDestroy()
+    }
 
     /** The workspace keeps no browser history, so Back first closes its form, then returns to its first section. */
     private fun goBack() {
@@ -172,6 +187,8 @@ class MainActivity : ComponentActivity() {
 
         override fun onPageFinished(view: WebView, url: String) {
             if (failed) return
+            offline = false
+            retried = false
             notice.visibility = View.GONE
             web.visibility = View.VISIBLE
             print.isEnabled = true
@@ -181,6 +198,12 @@ class MainActivity : ComponentActivity() {
         override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
             if (!request.isForMainFrame) return
             failed = true
+            offline = true
+            if (!retried) {
+                // One quiet retry covers a short drop, and a phone that is still joining its network.
+                retried = true
+                view.postDelayed({ if (offline && view === web && !isDestroyed) refetch() }, 1500)
+            }
             showNotice("MHS can't be reached", "Check this phone's internet connection, then try again.")
         }
 

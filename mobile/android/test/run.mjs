@@ -23,7 +23,7 @@ async function until(what, check, ms = 30000) {
     if (value) return value;
     if (Date.now() > end) {
       shot('failed');
-      console.log(front(), '\n', screen());
+      console.log(front(), sh('dumpsys window').match(/mCurrentFocus=.*/)?.[0], '\n', screen());
       throw new Error('Timed out: ' + what, { cause: last });
     }
     await sleep(400);
@@ -38,7 +38,11 @@ async function tap(label) {
   sh(`input tap ${(+a + +c) >> 1} ${(+b + +d) >> 1}`);
 }
 const back = () => sh('input keyevent BACK');
-const start = id => sh(`am start -W -n ${id}/bd.com.medimine.mhs.MainActivity`);
+// Keys go to the focused window, which for a moment can still be the app that was open before.
+const start = async id => {
+  sh(`am start -W -n ${id}/bd.com.medimine.mhs.MainActivity`);
+  await until('focus on the app', () => sh('dumpsys window').match(/mCurrentFocus=.*/)?.[0].includes(id + '/'));
+};
 const inFront = (what, id) => until(what, () => front().includes(id + '/'));
 
 // Looks inside the page of the test build.
@@ -97,16 +101,16 @@ const unplug = () => { server.closeAllConnections(); return new Promise(ok => se
 sh('settings put global hide_error_dialogs 1');
 await serve();
 adb('install', '-r', debugApk);
-start(TEST);
+await start(TEST);
 await pageShows('Home page');
 step('opens the site');
 
 await js(`document.querySelector('a[href^=tel]').click()`, true);
 await until('dialler', () => !front().includes(TEST));
-start(TEST);
+await start(TEST);
 await js(`document.querySelector('a[href^=https]').click()`, true);
 await until('browser', () => !front().includes(TEST));
-start(TEST);
+await start(TEST);
 assert.match(await js('document.body.innerText'), /Home page/);
 step('phone numbers and other websites open outside');
 
@@ -120,7 +124,7 @@ back();
 await until('Back returns to the first section', async () => (await js('where.textContent')) === 'overview');
 back();
 await until('Back leaves the app', () => !front().includes(TEST));
-start(TEST);
+await start(TEST);
 assert.equal(await js('where.textContent'), 'overview');
 step('Back closes a form, then the section, then the app');
 
@@ -174,9 +178,18 @@ await pageShows('overview');
 await until('page visible again', () => !screen().includes('Try again'));
 step('a lost connection shows Try again, which works');
 
+sh('svc wifi disable; svc data disable');
+await sleep(2000);
+await tap('Refresh');
+await until('offline screen', () => screen().includes('Try again'));
+await sleep(3000); // past the quiet retry
+sh('svc wifi enable; svc data enable');
+await pageShows('overview');
+step('reopens the page by itself when the phone is back online');
+
 adb('uninstall', TEST);
 adb('install', '-r', releaseApk);
-start(REAL);
+await start(REAL);
 await until('live sign-in page', () => /sign in|log in/i.test(screen()), 60000);
 await sleep(2000); shot('live');
 assert.ok(front().includes(REAL + '/'));
