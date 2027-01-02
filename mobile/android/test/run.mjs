@@ -44,8 +44,9 @@ const inFront = (what, id) => until(what, () => front().includes(id + '/'));
 // Looks inside the page of the test build.
 async function js(expression, gesture = false) {
   const pid = sh(`pidof ${TEST}`).trim();
-  adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
-  const page = (await (await fetch('http://127.0.0.1:9333/json/list')).json()).find(t => t.type === 'page');
+  // A new port each time, because fetch would reuse a connection that the previous forward has closed.
+  const port = adb('forward', 'tcp:0', `localabstract:webview_devtools_remote_${pid}`).trim();
+  const page = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).find(t => t.type === 'page');
   const socket = new WebSocket(page.webSocketDebuggerUrl);
   await new Promise((ok, bad) => { socket.onopen = ok; socket.onerror = bad; });
   try {
@@ -62,7 +63,7 @@ const pageShows = text => until('page shows ' + text, async () => (await js('doc
 const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj '
   + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
 const html = body => `<!doctype html><meta name=viewport content="width=device-width"><title>MHS test</title><body style="font:20px sans-serif">${body}`;
-let uploaded = null;
+let uploaded = null, expired = false;
 const handler = (req, res) => {
   const signedIn = (req.headers.cookie ?? '').includes('mhs=1');
   const page = (body, code = 200, headers = {}) => { res.writeHead(code, { 'Content-Type': 'text/html', ...headers }); res.end(html(body)); };
@@ -85,12 +86,15 @@ const handler = (req, res) => {
     const parts = []; req.on('data', c => parts.push(c)).on('end', () => { uploaded = Buffer.concat(parts); res.end('ok'); });
     return;
   }
+  if (req.url === '/expired') { res.writeHead(signedIn && !expired ? 200 : 403, { 'Content-Type': 'application/pdf' }); expired = true; return res.end(pdf); }
   page('nothing', 404);
 };
 let server;
 const serve = () => new Promise(ok => { server = http.createServer(handler).listen(8000, '0.0.0.0', ok); });
 const unplug = () => { server.closeAllConnections(); return new Promise(ok => server.close(ok)); };
 
+// The emulator's own home screen can stall at start-up, and its "isn't responding" box would cover the app.
+sh('settings put global hide_error_dialogs 1');
 await serve();
 adb('install', '-r', debugApk);
 start(TEST);
@@ -126,7 +130,11 @@ shot('download');
 assert.match(sh('ls /sdcard/Download'), /MHS-receipt-1\.pdf/);
 assert.equal(Number(sh('stat -c %s /sdcard/Download/MHS-receipt-1.pdf')), pdf.length);
 await tap('Close');
-step('saves a receipt with the signed-in session');
+await js(`document.querySelector('a[href="/expired"]').click()`, true);
+await until('expired request', () => expired);
+await sleep(1500); shot('signed-out-download');
+assert.ok(!screen().includes('File saved'));
+step('saves a receipt with the signed-in session, and nothing once it has ended');
 
 await tap('Add report');
 await until('file picker', () => !front().includes(TEST + '/'));
