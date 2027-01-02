@@ -9,12 +9,11 @@ import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
-import android.net.ConnectivityManager
-import android.net.Network
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.print.PrintAttributes
 import android.print.PrintManager
 import android.provider.MediaStore
@@ -61,7 +60,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var print: ImageButton
     private var lastAddress = site.toString()
     private var offline = false
-    private var retried = false
+    private var started = false
     private var chosenFiles: ValueCallback<Array<Uri>>? = null
     private var photo: Uri? = null
 
@@ -75,10 +74,8 @@ class MainActivity : ComponentActivity() {
         chosenFiles = null
     }
 
-    /** When the phone is back online, a page that could not be reached opens by itself. */
-    private val network = object : ConnectivityManager.NetworkCallback() {
-        override fun onAvailable(network: Network) = runOnUiThread { if (offline && !isDestroyed) refetch() }
-    }
+    /** While a page can't be reached, keeps trying, so it opens by itself once the phone is online. */
+    private val retry = Runnable { if (offline && started) refetch() }
 
     override fun onCreate(state: Bundle?) {
         super.onCreate(null) // Pages reload from the site, so there is no view state worth restoring.
@@ -90,14 +87,15 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = goBack()
         })
-        getSystemService(ConnectivityManager::class.java).registerDefaultNetworkCallback(network)
         web.loadUrl(lastAddress)
     }
 
-    override fun onStop() { CookieManager.getInstance().flush(); super.onStop() }
+    override fun onStart() { super.onStart(); started = true; retry.run() }
+
+    override fun onStop() { started = false; CookieManager.getInstance().flush(); super.onStop() }
 
     override fun onDestroy() {
-        getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(network)
+        body.removeCallbacks(retry)
         web.destroy()
         downloads.stop()
         super.onDestroy()
@@ -107,6 +105,7 @@ class MainActivity : ComponentActivity() {
     private fun goBack() {
         if (notice.visibility == View.VISIBLE) { moveTaskToBack(true); return }
         web.evaluateJavascript(BACK_IN_WORKSPACE) { answer ->
+            if (BuildConfig.DEBUG) Log.d("MHS", "Back: $answer")
             when {
                 isDestroyed || answer == "\"handled\"" -> Unit
                 answer != "\"top\"" && web.canGoBack() -> web.goBack()
@@ -188,7 +187,6 @@ class MainActivity : ComponentActivity() {
         override fun onPageFinished(view: WebView, url: String) {
             if (failed) return
             offline = false
-            retried = false
             notice.visibility = View.GONE
             web.visibility = View.VISIBLE
             print.isEnabled = true
@@ -199,11 +197,9 @@ class MainActivity : ComponentActivity() {
             if (!request.isForMainFrame) return
             failed = true
             offline = true
-            if (!retried) {
-                // One quiet retry covers a short drop, and a phone that is still joining its network.
-                retried = true
-                view.postDelayed({ if (offline && view === web && !isDestroyed) refetch() }, 1500)
-            }
+            body.removeCallbacks(retry)
+            body.postDelayed(retry, 3000)
+            Log.w("MHS", "Page not reached: ${error.errorCode} ${error.description}")
             showNotice("MHS can't be reached", "Check this phone's internet connection, then try again.")
         }
 

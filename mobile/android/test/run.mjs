@@ -182,7 +182,7 @@ sh('svc wifi disable; svc data disable');
 await sleep(2000);
 await tap('Refresh');
 await until('offline screen', () => screen().includes('Try again'));
-await sleep(3000); // past the quiet retry
+await sleep(4000);
 sh('svc wifi enable; svc data enable');
 await pageShows('overview');
 step('reopens the page by itself when the phone is back online');
