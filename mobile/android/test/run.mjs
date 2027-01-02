@@ -149,7 +149,7 @@ await sleep(1500); shot('signed-out-download');
 assert.ok(!screen().includes('File saved'));
 step('saves a receipt with the signed-in session, and nothing once it has ended');
 
-await tap('Add report');
+await tap('Add report[^"]*'); // Newer phones read out the chosen file too.
 await until('file picker', () => !front().includes(TEST + '/'));
 shot('choose-file');
 await until('file in the picker', async () => {
