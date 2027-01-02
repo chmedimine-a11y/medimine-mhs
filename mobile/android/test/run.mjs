@@ -166,14 +166,23 @@ assert.ok(!screen().includes('File saved'));
 step('saves a receipt with the signed-in session, and nothing once it has ended');
 
 await tap('Add report[^"]*'); // Newer phones read out the chosen file too.
-await until('file picker', () => !front().includes(TEST + '/'));
+await until('choice', () => screen().includes('Take a photo'));
 shot('choose-file');
+await tap('Take a photo');
+await until('camera', () => !sh('dumpsys window').match(/mCurrentFocus=.*/)?.[0].includes(TEST));
+await sleep(1500); shot('camera');
+// Closing the camera without a photo must leave the upload button working.
+for (let i = 0; i < 4 && !front().includes(TEST + '/'); i++) { back(); await sleep(1500); }
+await inFront('app after the camera', TEST);
+await tap('Add report[^"]*');
+await tap('Choose a file');
 await until('file in the picker', async () => {
   const ui = screen();
   if (ui.includes('MHS-receipt-1.pdf')) return true;
-  if (/text="Files"/.test(ui)) await tap('Files');
-  return false;
+  if (ui.includes('Show roots')) { await tap('Show roots'); await sleep(800); await tap('Downloads'); await sleep(800); }
+  return screen().includes('MHS-receipt-1.pdf');
 });
+shot('files');
 await tap('MHS-receipt-1.pdf');
 await pageShows('sent');
 assert.ok(uploaded.equals(pdf));

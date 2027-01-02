@@ -1,6 +1,7 @@
 package bd.com.medimine.mhs
 
 import android.annotation.SuppressLint
+import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.ColorStateList
@@ -70,8 +71,31 @@ class MainActivity : ComponentActivity() {
             result.data?.data != null -> arrayOf(result.data!!.data!!)
             else -> photo?.let { arrayOf(it) }
         }
-        chosenFiles?.onReceiveValue(files)
-        chosenFiles = null
+        giveFiles(files)
+    }
+
+    private fun giveFiles(files: Array<Uri>?) { chosenFiles?.onReceiveValue(files); chosenFiles = null }
+
+    private fun pick(intent: Intent) = try {
+        pickFiles.launch(intent)
+    } catch (e: ActivityNotFoundException) {
+        giveFiles(null)
+        Toast.makeText(this, "No app on this phone can do this.", Toast.LENGTH_LONG).show()
+    }
+
+    private fun chooseFile(types: List<String>) {
+        photo = null
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
+        if (types.isNotEmpty()) intent.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
+        pick(intent)
+    }
+
+    private fun takePhoto() {
+        val folder = File(cacheDir, "photos").apply { mkdirs() }
+        folder.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
+        photo = FileProvider.getUriForFile(this, "$packageName.files", File(folder, "photo-${System.currentTimeMillis()}.jpg"))
+        pick(Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo)
+            .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION))
     }
 
     /** While a page can't be reached, keeps trying, so it opens by itself once the phone is online. */
@@ -228,20 +252,15 @@ class MainActivity : ComponentActivity() {
             chosenFiles?.onReceiveValue(null)
             chosenFiles = callback
             val types = params.acceptTypes.flatMap { it.split(',') }.map { it.trim() }.filter { '/' in it }
-            val pick = Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*")
-            if (types.isNotEmpty()) pick.putExtra(Intent.EXTRA_MIME_TYPES, types.toTypedArray())
-            val chooser = Intent.createChooser(pick, "Choose a file")
-            photo = null
-            if (types.isEmpty() || types.any { it == "*/*" || it.startsWith("image/") }) {
-                val folder = File(cacheDir, "photos").apply { mkdirs() }
-                folder.listFiles()?.forEach { if (System.currentTimeMillis() - it.lastModified() > 86_400_000) it.delete() }
-                photo = FileProvider.getUriForFile(this@MainActivity, "$packageName.files",
-                    File(folder, "photo-${System.currentTimeMillis()}.jpg"))
-                chooser.putExtra(Intent.EXTRA_INITIAL_INTENTS, arrayOf(
-                    Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, photo)
-                        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)))
+            if (types.isNotEmpty() && types.none { it == "*/*" || it.startsWith("image/") }) {
+                chooseFile(types)
+                return true
             }
-            pickFiles.launch(chooser)
+            // Asked here, because the phone's own list offers photos only on some Android versions.
+            AlertDialog.Builder(this@MainActivity)
+                .setItems(arrayOf("Take a photo", "Choose a file")) { _, item -> if (item == 0) takePhoto() else chooseFile(types) }
+                .setOnCancelListener { giveFiles(null) }
+                .show()
             return true
         }
     }
