@@ -1,0 +1,178 @@
+// Drives the app on a running emulator: the test build against a small local site, then the real build on the live one.
+// Usage: node run.mjs <debug.apk built with -PsiteUrl=http://10.0.2.2:8000> <release.apk> <folder for screenshots>
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+
+const [debugApk, releaseApk, shots] = process.argv.slice(2).map(p => path.resolve(p));
+mkdirSync(shots, { recursive: true });
+const TEST = 'bd.com.medimine.mhs.debug', REAL = 'bd.com.medimine.mhs';
+const adb = (...args) => execFileSync('adb', args, { encoding: 'utf8', timeout: 60000, stdio: ['ignore', 'pipe', 'pipe'] });
+const sh = command => adb('shell', command);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const step = text => console.log('ok  ' + text);
+const shot = name => writeFileSync(path.join(shots, name + '.png'),
+  execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 26 }));
+
+async function until(what, check, ms = 30000) {
+  const end = Date.now() + ms; let last;
+  for (;;) {
+    let value; try { value = await check(); } catch (e) { last = e; }
+    if (value) return value;
+    if (Date.now() > end) {
+      shot('failed');
+      console.log(front(), '\n', screen());
+      throw new Error('Timed out: ' + what, { cause: last });
+    }
+    await sleep(400);
+  }
+}
+
+const front = () => sh('dumpsys activity activities').match(/(?:topResumedActivity|mResumedActivity).*/)?.[0] ?? '';
+const screen = () => { sh('uiautomator dump /sdcard/ui.xml'); return sh('cat /sdcard/ui.xml'); };
+async function tap(label) {
+  const [, a, b, c, d] = await until('see ' + label, () => screen()
+    .match(new RegExp(`(?:text|content-desc)="${label}"[^>]*?bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i')));
+  sh(`input tap ${(+a + +c) >> 1} ${(+b + +d) >> 1}`);
+}
+const back = () => sh('input keyevent BACK');
+const start = id => sh(`am start -W -n ${id}/bd.com.medimine.mhs.MainActivity`);
+const inFront = (what, id) => until(what, () => front().includes(id + '/'));
+
+// Looks inside the page of the test build.
+async function js(expression, gesture = false) {
+  const pid = sh(`pidof ${TEST}`).trim();
+  adb('forward', 'tcp:9333', `localabstract:webview_devtools_remote_${pid}`);
+  const page = (await (await fetch('http://127.0.0.1:9333/json/list')).json()).find(t => t.type === 'page');
+  const socket = new WebSocket(page.webSocketDebuggerUrl);
+  await new Promise((ok, bad) => { socket.onopen = ok; socket.onerror = bad; });
+  try {
+    return await new Promise((ok, bad) => {
+      setTimeout(() => bad(new Error('page did not answer')), 5000);
+      socket.onmessage = m => ok(JSON.parse(m.data).result?.result?.value);
+      socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, userGesture: gesture, awaitPromise: true } }));
+    });
+  } finally { socket.close(); }
+}
+const pageShows = text => until('page shows ' + text, async () => (await js('document.body.innerText')).includes(text));
+
+// A small stand-in for MHS: the sign-in cookie, a workspace with no history, downloads and uploads.
+const pdf = Buffer.from('%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj 2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj '
+  + '3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 300 300]>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF');
+const html = body => `<!doctype html><meta name=viewport content="width=device-width"><title>MHS test</title><body style="font:20px sans-serif">${body}`;
+let uploaded = null;
+const handler = (req, res) => {
+  const signedIn = (req.headers.cookie ?? '').includes('mhs=1');
+  const page = (body, code = 200, headers = {}) => { res.writeHead(code, { 'Content-Type': 'text/html', ...headers }); res.end(html(body)); };
+  if (req.url === '/') return page(`<h1>Home page</h1><p><a href="/portal">Workspace</a><p><a href="tel:+8801984600800">Call us</a>
+    <p><a href="https://example.com/">Elsewhere</a>`, 200, { 'Set-Cookie': 'mhs=1; HttpOnly; Path=/' });
+  if (req.url === '/portal') return page(`<nav id=mhs-nav><button data-nav=overview class=active>Overview</button>
+    <button data-nav=patient>Patients</button></nav><h1 id=where>overview</h1><dialog id=d>A form</dialog>
+    <p><a href="/receipt?n=1">Receipt</a><p><a href="/expired">Expired</a>
+    <p><input id=file type=file accept="application/pdf,image/png,image/jpeg" aria-label="Add report"><p id=sent></p><script>
+    document.querySelectorAll('[data-nav]').forEach(b => b.onclick = () => {
+      document.querySelector('.active').classList.remove('active'); b.classList.add('active'); where.textContent = b.dataset.nav; });
+    file.onchange = async () => { await fetch('/upload', { method: 'POST', body: file.files[0] }); sent.textContent = 'sent ' + file.files[0].name; };
+    </script>`);
+  if (req.url.startsWith('/receipt')) {
+    if (!signedIn) return page('no', 403);
+    res.writeHead(200, { 'Content-Type': 'application/pdf', 'Content-Disposition': 'attachment; filename="MHS-receipt-1.pdf"' });
+    return res.end(pdf);
+  }
+  if (req.url === '/upload') {
+    const parts = []; req.on('data', c => parts.push(c)).on('end', () => { uploaded = Buffer.concat(parts); res.end('ok'); });
+    return;
+  }
+  page('nothing', 404);
+};
+let server;
+const serve = () => new Promise(ok => { server = http.createServer(handler).listen(8000, '0.0.0.0', ok); });
+const unplug = () => { server.closeAllConnections(); return new Promise(ok => server.close(ok)); };
+
+await serve();
+adb('install', '-r', debugApk);
+start(TEST);
+await pageShows('Home page');
+step('opens the site');
+
+await js(`document.querySelector('a[href^=tel]').click()`, true);
+await until('dialler', () => !front().includes(TEST));
+start(TEST);
+await js(`document.querySelector('a[href^=https]').click()`, true);
+await until('browser', () => !front().includes(TEST));
+start(TEST);
+assert.match(await js('document.body.innerText'), /Home page/);
+step('phone numbers and other websites open outside');
+
+await js(`document.querySelector('a[href="/portal"]').click()`, true);
+await pageShows('overview');
+await js(`document.querySelector('[data-nav=patient]').click(); d.showModal()`);
+back();
+await until('Back closes the form', async () => (await js('String(d.open)')) === 'false');
+assert.equal(await js('where.textContent'), 'patient');
+back();
+await until('Back returns to the first section', async () => (await js('where.textContent')) === 'overview');
+back();
+await until('Back leaves the app', () => !front().includes(TEST));
+start(TEST);
+assert.equal(await js('where.textContent'), 'overview');
+step('Back closes a form, then the section, then the app');
+
+await js(`document.querySelector('a[href^="/receipt"]').click()`, true);
+await until('saved message', () => screen().includes('MHS-receipt-1.pdf is in your Downloads folder'));
+shot('download');
+assert.match(sh('ls /sdcard/Download'), /MHS-receipt-1\.pdf/);
+assert.equal(Number(sh('stat -c %s /sdcard/Download/MHS-receipt-1.pdf')), pdf.length);
+await tap('Close');
+step('saves a receipt with the signed-in session');
+
+await tap('Add report');
+await until('file picker', () => !front().includes(TEST + '/'));
+shot('choose-file');
+await until('file in the picker', async () => {
+  const ui = screen();
+  if (ui.includes('MHS-receipt-1.pdf')) return true;
+  if (/text="Files"/.test(ui)) await tap('Files');
+  return false;
+});
+await tap('MHS-receipt-1.pdf');
+await pageShows('sent');
+assert.ok(uploaded.equals(pdf));
+step('uploads a file picked on the phone');
+
+await tap('Print');
+await inFront('print screen', 'com.android.printspooler');
+await sleep(1500); shot('print');
+back();
+await inFront('app after printing', TEST);
+step('prints');
+
+await js(`document.querySelector('[data-nav=patient]').click()`);
+sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1');
+await sleep(2000); shot('sideways');
+assert.equal(await js('where.textContent'), 'patient');
+sh('settings put system user_rotation 0');
+step('turning the phone keeps the page');
+
+await unplug();
+await tap('Refresh');
+await until('no-connection screen', () => screen().includes('MHS can&apos;t be reached') || screen().includes("MHS can't be reached"));
+shot('no-connection');
+await serve();
+await tap('Try again');
+await pageShows('overview');
+await until('page visible again', () => !screen().includes('Try again'));
+step('a lost connection shows Try again, which works');
+
+adb('uninstall', TEST);
+adb('install', '-r', releaseApk);
+start(REAL);
+await until('live sign-in page', () => /sign in|log in/i.test(screen()), 60000);
+await sleep(2000); shot('live');
+assert.ok(front().includes(REAL + '/'));
+assert.doesNotMatch(sh(`run-as ${REAL} id 2>&1 || true`), /^uid=/);
+step('the real build opens the live MHS site');
+server.close(); server.closeAllConnections();
+process.exit(0);
