@@ -37,6 +37,15 @@ async function tap(label) {
     .match(new RegExp(`(?:text|content-desc)="${label}"[^>]*?bounds="\\[(\\d+),(\\d+)\\]\\[(\\d+),(\\d+)\\]"`, 'i')));
   sh(`input tap ${(+a + +c) >> 1} ${(+b + +d) >> 1}`);
 }
+// Which other app opened. It is then stopped, because Chrome's first start can push itself in front again later.
+const opened = async what => {
+  const id = await until(what, () => {
+    const now = sh('dumpsys window').match(/mCurrentFocus=Window\{\S+ \S+ ([\w.]+)\//)?.[1];
+    return now && now !== TEST && !/launcher/i.test(now) && now;
+  });
+  sh(`am force-stop ${id}`);
+  return id;
+};
 const back = () => sh('input keyevent BACK');
 // Keys go to the focused window, which for a moment can still be the app that was open before.
 const start = async id => {
@@ -106,10 +115,10 @@ await pageShows('Home page');
 step('opens the site');
 
 await js(`document.querySelector('a[href^=tel]').click()`, true);
-await until('dialler', () => !front().includes(TEST));
+assert.match(await opened('dialler'), /dialer/);
 await start(TEST);
 await js(`document.querySelector('a[href^=https]').click()`, true);
-await until('browser', () => !front().includes(TEST));
+assert.match(await opened('browser'), /chrome|browser/);
 await start(TEST);
 assert.match(await js('document.body.innerText'), /Home page/);
 step('phone numbers and other websites open outside');
