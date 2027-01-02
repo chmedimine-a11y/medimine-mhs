@@ -115,7 +115,14 @@ let server;
 const serve = () => new Promise(ok => { server = http.createServer(handler).listen(8000, '0.0.0.0', ok); });
 const unplug = () => { server.closeAllConnections(); return new Promise(ok => server.close(ok)); };
 
+// As on a real phone, a working home screen has to be there for Back to return to.
+const home = () => until('home screen', () => {
+  const ready = /mCurrentFocus=.*launcher.*\//i.test(sh('dumpsys window'));
+  if (!ready) sh('input keyevent HOME');
+  return ready;
+}, 60000);
 await serve();
+await home();
 adb('install', '-r', debugApk);
 await start(TEST);
 await pageShows('Home page');
@@ -130,6 +137,8 @@ await start(TEST);
 assert.match(await js('document.body.innerText'), /Home page/);
 step('phone numbers and other websites open outside');
 
+await home(); // It may have been restarted behind the other apps.
+await start(TEST);
 await js(`document.querySelector('a[href="/portal"]').click()`, true);
 await pageShows('overview');
 await js(`document.querySelector('[data-nav=patient]').click(); d.showModal()`);
