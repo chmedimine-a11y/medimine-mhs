@@ -7,6 +7,7 @@ function private_root(): string {
     if(!is_dir($root))need(mkdir($root,0700,true),'Cannot prepare private storage.',503);return rtrim($root,'/');
 }
 function document_allowed(array $doc): bool {
+    if(network_owner())return true;
     if(!empty($doc['patient_id']) && patient_access(get($doc['patient_id'],'patient'),'investigations'))return true;
     if((int)($doc['data']['assigned_to']??0)===get_current_user_id() && role(['technologist','lab_signatory'],$doc['branch_id']))return true;
     if(($doc['data']['kind']??'')==='prescription') {

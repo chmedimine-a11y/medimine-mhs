@@ -57,8 +57,15 @@ add_filter('login_redirect',function($redirect,$requested,$user){
     if(!($user instanceof \WP_User))return $redirect;
     $target=wp_validate_redirect((string)$requested,home_url('/portal/'));
     if(user_can($user,'manage_options') && str_starts_with($target,admin_url()))return $target;
-    return home_url('/portal/');
+    // The portal opens the right page for the account. A partner who came from the HAO portal continues there.
+    return $target===home_url('/partner-connect/')?$target:home_url('/portal/');
 },10,3);
+// A failed sign-in returns to the first page instead of the plain WordPress screen.
+add_action('wp_login_failed',function($username,$error=null){
+    if(empty($_POST['mhs_front']) || headers_sent())return;
+    $reason=['mhs_throttle'=>'wait','mhs_disabled'=>'inactive'][$error instanceof \WP_Error?$error->get_error_code():'']??'failed';
+    wp_safe_redirect(add_query_arg(array_filter(['login'=>$reason,'next'=>($_POST['redirect_to']??'')===home_url('/partner-connect/')?'partner':'']),home_url('/')),303);exit;
+},99,2);
 add_action('admin_init',function(){
     if(is_user_logged_in() && staff() && !verified() && !defined('WP_CLI')) { if(wp_doing_ajax())wp_send_json_error(['message'=>'Staff authenticator verification is required.'],403);wp_safe_redirect(home_url('/mhs-authenticator/'.(current_user_can('manage_options')?'?next=admin':'')));exit; }
 });
@@ -74,16 +81,16 @@ add_action('template_redirect',function(){
         header('Referrer-Policy: no-referrer'); header('X-Frame-Options: DENY');
         header('X-Content-Type-Options: nosniff'); header('X-Robots-Tag: noindex, nofollow');
     }
-    if($path==='login') { wp_safe_redirect(wp_login_url(home_url('/portal/')));exit; }
+    if($path==='login') { wp_safe_redirect(home_url('/'));exit; }
     if($path==='health') {wp_send_json(['status'=>'ok','application'=>'MHS','platform'=>'WordPress','version'=>'1.0.0'],200);}
     if($path==='workspace') { wp_safe_redirect(home_url('/portal/'));exit; }
-    if($path==='portal' && !is_user_logged_in()) { auth_redirect();exit; }
+    if($path==='portal' && !is_user_logged_in()) { wp_safe_redirect(home_url('/'));exit; }
     if($path==='portal' && !verified()) { wp_safe_redirect(home_url('/mhs-authenticator/'));exit; }
     if($path==='mhs-authenticator') { security_page('mfa');exit; }
     if($path==='activate') { security_page('activate');exit; }
 });
 function security_page(string $mode): void {
-    if($mode==='mfa' && !is_user_logged_in()) { auth_redirect();exit; }
+    if($mode==='mfa' && !is_user_logged_in()) { wp_safe_redirect(home_url('/'));exit; }
     if($mode==='mfa' && !mfa_required()) {
         wp_safe_redirect(($_GET['next']??'')==='admin' && current_user_can('manage_options')?admin_url():home_url('/portal/'));exit;
     }

@@ -5,6 +5,7 @@ defined('ABSPATH') || exit;
 const ROLES=['owner','reception','doctor','nurse','collector','technologist','lab_signatory','pharmacist','cashier','inventory','finance','crm','manager','hr','investor','auditor','blood_coordinator'];
 // Held outside any branch. Covers every branch and is the only role that can change network-wide settings.
 const NETWORK_OWNER='network_owner';
+const MAX_NETWORK_OWNERS=3;
 // A manager runs every operational desk of their own branch. Roles that need a professional credential
 // (doctor, nurse, technologist, lab_signatory, pharmacist) are never implied and must be assigned separately.
 const MANAGER_COVERS=['reception','collector','cashier','inventory','finance','crm','hr','auditor'];
@@ -24,6 +25,11 @@ function role(array $roles,?string $branch=null,?int $user=null): bool {
     return false;
 }
 function network_owner(?int $user=null): bool { return role([NETWORK_OWNER],null,$user); }
+/** Accounts that hold central owner access now. */
+function network_owner_ids(): array {
+    $ids=[];foreach(records('assignment',['branch_id'=>'','state'=>'active'],1000) as $r)if($r['data']['role']===NETWORK_OWNER && network_owner($r['owner']))$ids[]=$r['owner'];
+    return array_values(array_unique($ids));
+}
 function require_network_owner(): void { need(network_owner(),'Only a central owner can do this.',403); }
 /** Roles the current user may grant or revoke in a branch. */
 function assignable_roles(string $branch): array {
@@ -64,7 +70,12 @@ function care(array $patient,?string $branch=null,?int $user=null): bool {
     }
     return false;
 }
+/** Who may read a patient's records. A central owner may read everything; each view is logged like any other. */
 function patient_access(array $patient,string $purpose='clinical',?string $branch=null): bool {
+    return network_owner() || patient_relation($patient,$purpose,$branch);
+}
+/** Who may add to a patient's records. Owner access alone is never enough to write clinical entries. */
+function patient_relation(array $patient,string $purpose='clinical',?string $branch=null): bool {
     if(own_patient($patient,$purpose)) return true;
     if(care($patient,$branch)) return true;
     if($purpose==='registration') return role(['reception','collector'],$patient['branch_id']);
@@ -72,7 +83,7 @@ function patient_access(array $patient,string $purpose='clinical',?string $branc
     return false;
 }
 function require_patient(array $patient,string $purpose='clinical',?string $branch=null): void {
-    need(patient_access($patient,$purpose,$branch),'You do not have the required patient relationship.',403);
+    need(patient_relation($patient,$purpose,$branch),'You do not have the required patient relationship.',403);
 }
 /** A pharmacist with a current credential may read prescriptions written in the same branch, but not the consultation behind them. */
 function dispenser(array $rx): bool {
@@ -81,6 +92,7 @@ function dispenser(array $rx): bool {
 }
 function read_allowed(array $r): bool {
     $user=get_current_user_id(); if(!$user) return false;
+    if(network_owner($user)) return true;
     $d=$r['data']; $b=$r['branch_id'];
     switch($r['kind']) {
       case 'branch':

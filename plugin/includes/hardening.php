@@ -21,7 +21,8 @@ function csp(): string {
         "connect-src 'self'",
         "object-src 'none'",
         "base-uri 'self'",
-        "form-action 'self'",
+        // Chrome also applies this to the redirects after a form, and a partner's sign-in continues to the HAO portal.
+        "form-action 'self'".(hao_url()===''?'':' '.hao_url()),
         "frame-ancestors 'none'",
     ]);
 }
